@@ -10,6 +10,8 @@ from uuid import UUID
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .cassettes import CASSETTE_ID_PATTERN, Cassette, CassetteStore, InvalidCassette
@@ -92,6 +94,17 @@ if web_origin := getenv("BREAKWATER_WEB_ORIGIN"):
         allow_methods=["GET", "POST"],
         expose_headers=[TRACE_HEADER],
     )
+
+if distribution := getenv("BREAKWATER_WEB_DIST"):
+    web_dist = Path(distribution).resolve()
+    console_index = web_dist / "index.html"
+    if not console_index.is_file():
+        raise RuntimeError("BREAKWATER_WEB_DIST must contain a built console")
+    app.mount("/assets", StaticFiles(directory=web_dist / "assets"), name="console-assets")
+
+    @app.get("/", include_in_schema=False)
+    def serve_console() -> FileResponse:
+        return FileResponse(console_index, headers={"Cache-Control": "no-cache"})
 
 
 def trace_store() -> TraceStore:

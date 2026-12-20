@@ -30,6 +30,31 @@ The console shows invoice outcomes, check results, and the saved trace. Open
 set `VITE_API_URL` to the API origin at build time and
 `BREAKWATER_WEB_ORIGIN` to the frontend origin on the API server.
 
+## Deploy the milestone demo
+
+The deployment image serves the built console and API from the same origin.
+It uses the host's `PORT` and exposes `/healthz` for readiness checks. The
+seven bundled scenarios and the stub replay work without provider keys.
+
+~~~sh
+docker build -t breakwater:m1 .
+docker run --rm -p 127.0.0.1:10000:10000 breakwater:m1
+~~~
+
+If your build's HTTPS proxy uses an organization CA, pass the trusted bundle
+with `docker build --secret id=package_ca,src=/path/to/ca-bundle.pem -t breakwater:m1 .`.
+The bundle is available only during dependency installation.
+
+For Render, create a Blueprint from this repository on `main`. The checked-in
+`render.yaml` defines one free Docker web service. Use the service URL
+that Render assigns, open it in a private browser window, and run **R5**.
+The milestone check is a failed payment check with a saved trace that shows
+the simulated HTTP 503. Run **R2** to verify recovery with a single payment.
+
+The image stores traces and live recordings under `/app/data`. Render's free
+service can replace its local filesystem on restart. Copy trace JSON from
+the console if you need to retain it.
+
 ## Process a sandbox invoice
 
 With the API running, list the seeded invoice queue and process its first invoice.
