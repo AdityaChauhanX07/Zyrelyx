@@ -329,8 +329,9 @@ the API returns.
 ### Diagnose a failed scenario
 
 Run R5 with a single attempt to record a known service outage, or use the
-`trace_id` from a failed suite trial. The findings API lists the failed checks
-and links to individual spans in the saved trace.
+`trace_id` from a failed suite trial. In the console, open a failed run and
+select an evidence link under **Findings** to jump to the exact span. The
+findings API returns the same failed checks and links to their saved evidence.
 
 ~~~sh
 curl -fsS -X POST 'http://127.0.0.1:8008/api/scenarios/R5/run?single_attempt=true'

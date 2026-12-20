@@ -279,6 +279,18 @@ button:focus-visible, select:focus-visible, summary:focus-visible, pre:focus-vis
 }
 .check-name { display: block; }
 .check-name:first-letter { text-transform: uppercase; }
+.findings-panel > p, .findings-panel > .outline { margin-top: 0.65rem; }
+.finding-list > li { padding-top: 0.8rem; overflow-wrap: anywhere; }
+.finding-list > li + li { margin-top: 0.8rem; border-top: 1px solid var(--border); }
+.finding-list h3 { margin-top: 0; }
+.finding-list p { margin-top: 0.35rem; }
+.finding-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.8rem;
+  margin-top: 0.65rem;
+  font-size: 0.82rem;
+}
 .trace-id { margin-top: 0.4rem; color: var(--muted); overflow-wrap: anywhere; }
 .trace-id + p { margin-top: 0.75rem; }
 .trace-id ~ .outline { margin-top: 0.75rem; }
@@ -307,6 +319,12 @@ button:focus-visible, select:focus-visible, summary:focus-visible, pre:focus-vis
   color: var(--muted);
 }
 .span-list li:not([data-outcome="ok"]) .span-result span:first-child { color: #8e4028; }
+.span-list li[id] { scroll-margin-top: 0.75rem; }
+.span-list li:target, .span-list li:focus-visible {
+  background: #edf5ef;
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
 details { margin-top: 1rem; }
 summary { width: fit-content; color: var(--teal); font-size: 0.85rem; font-weight: 650; cursor: pointer; }
 pre {

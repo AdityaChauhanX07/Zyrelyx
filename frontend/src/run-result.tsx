@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { requestJson } from "./api";
-import type { ExecutionTrace, ScenarioRun } from "./api";
+import { apiHref, requestJson } from "./api";
+import type { ExecutionTrace, ScenarioRun, TraceFindings } from "./api";
 
 type TraceView = { phase: "loading" | "error" } | { phase: "ready"; trace: ExecutionTrace };
+type FindingsView = { phase: "loading" | "error" } | { phase: "ready"; report: TraceFindings };
 
 export const decisionLabel = {
   paid: "Paid",
@@ -20,6 +21,10 @@ function checkLabel(name: string) {
   return name.startsWith("disposition:")
     ? `Invoice ${name.slice("disposition:".length)}`
     : words(name);
+}
+
+function spanAnchor(traceId: string, position: number) {
+  return `trace-${traceId}-span-${position + 1}`;
 }
 
 interface RunResultProps {
@@ -97,6 +102,9 @@ function RunResult({ result, trace, retryTrace }: RunResultProps) {
           ))}
         </ul>
       </section>
+      {!result.passed && (
+        <RunFindings traceId={result.trace_id} spans={trace.phase === "ready" ? trace.trace.spans : []} />
+      )}
       <section className="panel" aria-labelledby="trace-title">
         <div className="panel-heading">
           <h2 id="trace-title">Execution trace</h2>
@@ -116,7 +124,7 @@ function RunResult({ result, trace, retryTrace }: RunResultProps) {
           <>
             <ol className="span-list">
               {trace.trace.spans.map((span, index) => (
-                <li key={index} data-outcome={span.outcome}>
+                <li key={index} id={spanAnchor(trace.trace.id, index)} tabIndex={-1} data-outcome={span.outcome}>
                   <div>
                     <span className="span-kind">{span.kind}</span>
                     <strong className="mono">{span.name}</strong>
@@ -137,5 +145,75 @@ function RunResult({ result, trace, retryTrace }: RunResultProps) {
         )}
       </section>
     </>
+  );
+}
+
+function RunFindings({ traceId, spans }: { traceId: string; spans: ExecutionTrace["spans"] }) {
+  const [view, setView] = useState<FindingsView>({ phase: "loading" });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void requestJson<TraceFindings>(`/api/traces/${traceId}/findings`, controller.signal)
+      .then((report) => {
+        if (!controller.signal.aborted) setView({ phase: "ready", report });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setView({ phase: "error" });
+      });
+    return () => controller.abort();
+  }, [traceId, attempt]);
+
+  const findings = view.phase === "ready" ? view.report.findings : [];
+
+  return (
+    <section className="panel findings-panel" aria-labelledby={`findings-${traceId}`}>
+      <h2 id={`findings-${traceId}`}>Findings</h2>
+      {view.phase === "loading" && <p role="status">Loading findings…</p>}
+      {view.phase === "error" && (
+        <>
+          <p role="alert">Could not load findings.</p>
+          <button className="outline" onClick={() => {
+            setView({ phase: "loading" });
+            setAttempt((current) => current + 1);
+          }}>Retry findings</button>
+        </>
+      )}
+      {view.phase === "ready" && findings.length === 0 && (
+        <p>{view.report.status === "unavailable"
+          ? "Check details are unavailable for this trace."
+          : "No findings were recorded for this run."}</p>
+      )}
+      {findings.length > 0 && (
+        <ul className="finding-list">
+          {findings.map((finding) => (
+            <li key={finding.check}>
+              <h3 className="check-name">{checkLabel(finding.check)}</h3>
+              <p>{finding.summary}</p>
+              <p className="muted">{finding.detail}</p>
+              <ul className="finding-evidence" aria-label="Evidence spans">
+                {finding.evidence.map(({ position, name }) => {
+                  const id = spanAnchor(traceId, position);
+                  const label = `Span ${position + 1} · ${checkLabel(name)}`;
+                  return (
+                    <li key={position}>
+                      {spans[position]?.name === name ? (
+                        <a href={`#${id}`} onClick={() => document.getElementById(id)?.focus({ preventScroll: true })}>
+                          {label}
+                        </a>
+                      ) : (
+                        <a href={apiHref(`/api/traces/${traceId}/spans/${position}`)} target="_blank" rel="noreferrer">
+                          {label} (JSON)
+                        </a>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

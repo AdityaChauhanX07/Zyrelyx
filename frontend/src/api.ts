@@ -1,5 +1,9 @@
 const apiUrl = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 
+export function apiHref(path: string) {
+  return apiUrl + path;
+}
+
 export class ApiError extends Error {
   constructor(public readonly status: number) {
     super(`API returned HTTP ${status}`);
@@ -9,7 +13,7 @@ export class ApiError extends Error {
 export async function requestJson<T>(
   path: string, signal: AbortSignal, method: "GET" | "POST" = "GET", timeoutMs = 8000,
 ): Promise<T> {
-  const response = await fetch(apiUrl + path, {
+  const response = await fetch(apiHref(path), {
     method,
     signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
     cache: "no-store",
@@ -87,5 +91,15 @@ export interface ExecutionTrace {
     outcome: string;
     reference: string | null;
     http_status: number | null;
+  }[];
+}
+
+export interface TraceFindings {
+  status: "available" | "unavailable";
+  findings: {
+    check: string;
+    summary: string;
+    detail: string;
+    evidence: { position: number; name: string }[];
   }[];
 }
