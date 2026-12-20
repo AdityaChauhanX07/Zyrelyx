@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
 
+from ..traces import ExecutionTrace
 from .tools import (
     CHECK_BUDGET,
     CREATE_PAYMENT,
@@ -33,8 +34,10 @@ class InvoiceNotFound(LookupError):
     pass
 
 
-def process_invoice(world: World, invoice_id: str) -> PayablesResult:
-    return process_with_tools(SandboxTools(world), invoice_id)
+def process_invoice(
+    world: World, invoice_id: str, execution: ExecutionTrace | None = None
+) -> PayablesResult:
+    return process_with_tools(SandboxTools(world, execution), invoice_id)
 
 
 def process_with_tools(tools: SandboxTools, invoice_id: str) -> PayablesResult:

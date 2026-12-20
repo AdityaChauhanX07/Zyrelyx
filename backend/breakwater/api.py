@@ -1,8 +1,10 @@
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from os import getenv
+from pathlib import Path
 from secrets import compare_digest
 from typing import Annotated
+from uuid import UUID
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
@@ -23,8 +25,11 @@ from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
 from .sandbox.seed import DEMO_INVOICE, DEMO_SEED, build_world
 from .sandbox.tools import LIST_OPEN_INVOICES, TOOL_CATALOG, SandboxTools, ToolSpec
 from .sandbox.world import Invoice
+from .traces import ExecutionTrace, TraceStore
 
 MAX_SEED = 2**32 - 1
+TRACE_HEADER = "X-Breakwater-Trace-Id"
+DEFAULT_TRACE_DB = Path(__file__).resolve().parents[1] / ".breakwater" / "traces.sqlite3"
 
 
 class SandboxRequest(BaseModel):
@@ -49,7 +54,31 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Breakwater", lifespan=lifespan)
 if web_origin := getenv("BREAKWATER_WEB_ORIGIN"):
-    app.add_middleware(CORSMiddleware, allow_origins=[web_origin])
+    app.add_middleware(CORSMiddleware, allow_origins=[web_origin], expose_headers=[TRACE_HEADER])
+
+
+def trace_store() -> TraceStore:
+    path = getenv("BREAKWATER_TRACE_DB")
+    return TraceStore(Path(path).expanduser() if path else DEFAULT_TRACE_DB)
+
+
+def capture_execution(
+    response: Response, store: Annotated[TraceStore, Depends(trace_store)]
+) -> Iterator[ExecutionTrace]:
+    execution = ExecutionTrace()
+    response.headers[TRACE_HEADER] = str(execution.id)
+    try:
+        yield execution
+    except HTTPException as exc:
+        if execution.spans:
+            exc.headers = {**(exc.headers or {}), TRACE_HEADER: str(execution.id)}
+        raise
+    finally:
+        if execution.spans:
+            store.save(execution)
+
+
+TracedExecution = Annotated[ExecutionTrace, Depends(capture_execution, scope="function")]
 
 
 @app.get("/healthz")
@@ -59,9 +88,10 @@ def health() -> dict[str, str]:
 
 @app.get("/api/sandbox/invoices")
 def sandbox_invoices(
+    execution: TracedExecution,
     seed: Annotated[int, Query(ge=0, le=MAX_SEED)] = DEMO_SEED,
 ) -> list[Invoice]:
-    return SandboxTools(build_world(seed)).call(LIST_OPEN_INVOICES)
+    return SandboxTools(build_world(seed), execution).call(LIST_OPEN_INVOICES)
 
 
 @app.get("/api/sandbox/tools")
@@ -70,12 +100,23 @@ def sandbox_tools() -> list[ToolSpec]:
 
 
 @app.post("/api/sandbox/payables")
-def sandbox_payables(request: PayablesRequest) -> PayablesResult:
+def sandbox_payables(request: PayablesRequest, execution: TracedExecution) -> PayablesResult:
     world = build_world(request.seed)
     try:
-        return process_invoice(world, request.invoice_id)
+        return process_invoice(world, request.invoice_id, execution)
     except InvoiceNotFound as exc:
         raise HTTPException(status_code=404, detail="Invoice not found in this sandbox") from exc
+
+
+@app.get("/api/traces/{execution_id}")
+def get_trace(
+    execution_id: UUID, response: Response, store: Annotated[TraceStore, Depends(trace_store)]
+) -> ExecutionTrace:
+    execution = store.load(execution_id)
+    if execution is None:
+        raise HTTPException(status_code=404, detail="Execution trace not found")
+    response.headers["Cache-Control"] = "no-store"
+    return execution
 
 
 def require_model_router(
@@ -111,9 +152,10 @@ async def chat_completion(
     body: ChatRequest,
     response: Response,
     router: Annotated[ModelRouter, Depends(require_model_router)],
+    execution: TracedExecution,
 ) -> ChatCompletion:
     with model_errors():
-        provider, completion = await router.complete(body)
+        provider, completion = await router.complete(body, execution)
 
     response.headers["X-Breakwater-Provider"] = provider
     return completion
@@ -121,11 +163,13 @@ async def chat_completion(
 
 @app.post("/api/sandbox/payables/agent")
 async def sandbox_payables_agent(
-    body: SandboxRequest, router: Annotated[ModelRouter, Depends(require_model_router)]
+    body: SandboxRequest,
+    router: Annotated[ModelRouter, Depends(require_model_router)],
+    execution: TracedExecution,
 ) -> AgentRun:
     try:
         with model_errors():
-            return await run_payables_agent(build_world(body.seed), router)
+            return await run_payables_agent(build_world(body.seed), router, execution)
     except NoOpenInvoices as exc:
         raise HTTPException(status_code=409, detail="No open invoices in this sandbox") from exc
     except InvalidInvoiceSelection as exc:

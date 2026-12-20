@@ -74,11 +74,17 @@ async def test_agent_selects_one_invoice_and_keeps_checks_in_the_runner(
         response = await client.post(
             url, json={"seed": DEMO_SEED}, headers={"Authorization": "Bearer gateway-test"}
         )
+        trace_id = response.headers["X-Breakwater-Trace-Id"]
+        trace = await client.get(f"/api/traces/{trace_id}")
 
     assert unauthorized.status_code == 401
     assert calls == 1
+    assert trace.status_code == 200
+    spans = trace.json()["spans"]
+    assert [span["name"] for span in spans[:2]] == ["list_open_invoices", "chat.completions"]
     if expected is None:
         assert response.status_code == 502
+        assert len(spans) == 2
         assert not world.payments
         assert not world.approvals
         return
@@ -91,5 +97,8 @@ async def test_agent_selects_one_invoice_and_keeps_checks_in_the_runner(
     assert decision["status"] == expected
     assert decision["trace"][0]["tool"] == "list_open_invoices"
     assert decision["trace"][-1]["tool"] == last_tool
+    assert [span["name"] for span in spans if span["kind"] == "tool"] == [
+        call["tool"] for call in decision["trace"]
+    ]
     assert len(world.payments) == (1 if expected == "paid" else 0)
     assert len(world.approvals) == (1 if expected == "approval_required" else 0)

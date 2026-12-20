@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import httpx
 import pytest
 
@@ -57,3 +59,26 @@ async def test_tool_catalog_describes_the_runner_tools() -> None:
     assert payment["effect"] == "ledger_write"
     assert payment["input_schema"]["required"] == ["invoice_id"]
     assert payment["input_schema"]["additionalProperties"] is False
+
+
+@pytest.mark.asyncio
+async def test_api_reads_back_successful_and_failed_traces() -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        paid = await client.post("/api/sandbox/payables", json={})
+        trace_id = paid.headers["X-Breakwater-Trace-Id"]
+        recorded = await client.get(f"/api/traces/{trace_id}")
+        missing = await client.post("/api/sandbox/payables", json={"invoice_id": "INV-0000"})
+        failed_id = missing.headers["X-Breakwater-Trace-Id"]
+        failed = await client.get(f"/api/traces/{failed_id}")
+        unknown = await client.get(f"/api/traces/{uuid4()}")
+
+    assert paid.status_code == recorded.status_code == failed.status_code == 200
+    assert missing.status_code == unknown.status_code == 404
+    assert recorded.headers["Cache-Control"] == "no-store"
+    assert recorded.json()["id"] == trace_id
+    spans = recorded.json()["spans"]
+    assert [span["name"] for span in spans] == [call["tool"] for call in paid.json()["trace"]]
+    assert all(span["kind"] == "tool" and span["duration_ms"] >= 0 for span in spans)
+    assert failed.json()["spans"][0]["outcome"] == "missing"

@@ -92,6 +92,20 @@ The runner checks the chosen invoice and makes the payment, hold, or approval
 decision using synthetic records. A reply outside the queue ends the run before
 any writes. The response includes the provider, model, decision, and tool trace.
 
+## Inspect a saved trace
+
+Read the `X-Breakwater-Trace-Id` response header from an invoice run, queue
+request, or model completion. Fetch `GET /api/traces/{id}` on the same API
+to see the ordered spans, including provider fallback attempts and their
+outcomes. Keep trace IDs private. The database records timing, tool reference
+IDs, and provider metadata. It excludes credentials and model prompt and
+completion text.
+
+The default database is `backend/.breakwater/traces.sqlite3`. Set
+`BREAKWATER_TRACE_DB` to a writable file on a persistent volume to retain
+traces across deployments. Each request's spans are saved together before
+the API returns.
+
 ## Checks
 
 Run `uv run --locked pytest` from `backend/` and `npm run build` from

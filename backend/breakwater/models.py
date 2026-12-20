@@ -10,6 +10,8 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
+from .traces import ExecutionTrace
+
 
 class ChatMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -140,7 +142,10 @@ class ModelRouter:
             for provider in providers
         }
 
-    async def complete(self, request: ChatRequest) -> tuple[str, ChatCompletion]:
+    async def complete(
+        self, request: ChatRequest, execution: ExecutionTrace | None = None
+    ) -> tuple[str, ChatCompletion]:
+        trace = execution if execution is not None else ExecutionTrace()
         attempted = False
         for provider in self.providers:
             quota = self.quotas[provider.name]
@@ -150,28 +155,44 @@ class ModelRouter:
             attempted = True
             payload = request.model_dump()
             payload["model"] = provider.model
-            try:
-                async with asyncio.timeout(12):
-                    response = await self.client.post(
-                        provider.endpoint,
-                        json=payload,
-                        headers={"Authorization": f"Bearer {provider.key.get_secret_value()}"},
-                    )
-            except (TimeoutError, httpx.RequestError):
-                continue
+            with trace.span(
+                "model", "chat.completions", provider=provider.name, model=provider.model
+            ) as span:
+                try:
+                    async with asyncio.timeout(12):
+                        response = await self.client.post(
+                            provider.endpoint,
+                            json=payload,
+                            headers={"Authorization": f"Bearer {provider.key.get_secret_value()}"},
+                        )
+                except (TimeoutError, httpx.TimeoutException):
+                    span.outcome = "timeout"
+                    continue
+                except httpx.RequestError:
+                    span.outcome = "transport_error"
+                    continue
 
-            if response.status_code == 429:
-                delay = retry_delay(response.headers.get("Retry-After"), self.wall_clock())
-                quota.retry_at = max(quota.retry_at, self.clock() + delay)
-                continue
-            if response.status_code in {401, 403, 404} or response.status_code >= 500:
-                continue
-            if not response.is_success:
-                raise ModelRequestRejected
-            try:
-                return provider.name, ChatCompletion.model_validate_json(response.content)
-            except ValidationError:
-                continue
+                span.http_status = response.status_code
+                if response.status_code == 429:
+                    span.outcome = "rate_limited"
+                    delay = retry_delay(response.headers.get("Retry-After"), self.wall_clock())
+                    quota.retry_at = max(quota.retry_at, self.clock() + delay)
+                    continue
+                if not response.is_success:
+                    span.outcome = "http_error"
+                    if response.status_code in {401, 403, 404} or response.status_code >= 500:
+                        continue
+                    raise ModelRequestRejected
+                try:
+                    completion = ChatCompletion.model_validate_json(response.content)
+                except ValidationError:
+                    span.outcome = "invalid_response"
+                    continue
+
+                span.model = completion.model
+                if completion.usage is not None:
+                    span.total_tokens = completion.usage.total_tokens
+                return provider.name, completion
 
         if self.providers and not attempted:
             raise ModelQuotaExhausted

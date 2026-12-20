@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..traces import ExecutionTrace
 from .world import ApprovalRequest, Invoice, Message, Payment, PurchaseOrder, Receipt, Vendor, World
 
 Reference = Annotated[str, Field(strict=True, min_length=1, max_length=64)]
@@ -68,9 +69,10 @@ class Tool[Args: Arguments, Result]:
 
 
 class SandboxTools:
-    def __init__(self, world: World) -> None:
+    def __init__(self, world: World, execution: ExecutionTrace | None = None) -> None:
         self.world = world
         self.trace: list[ToolCall] = []
+        self.execution = execution if execution is not None else ExecutionTrace()
 
     def call[Args: Arguments, Result](
         self, tool: Tool[Args, Result], **arguments: object
@@ -78,7 +80,11 @@ class SandboxTools:
         params = tool.arguments.model_validate(arguments)
         reference = getattr(params, tool.reference_field) if tool.reference_field else None
         self.trace.append(ToolCall(tool.name, reference))
-        return tool.run(self.world, params)
+        with self.execution.span("tool", tool.name, reference=reference) as span:
+            result = tool.run(self.world, params)
+            if result is None:
+                span.outcome = "missing"
+            return result
 
 
 def open_invoices(world: World, _: Arguments) -> list[Invoice]:

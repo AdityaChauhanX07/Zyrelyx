@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from ..models import ChatMessage, ChatRequest, ModelRouter
+from ..traces import ExecutionTrace
 from .payables import PayablesResult, process_with_tools
 from .tools import LIST_OPEN_INVOICES, SandboxTools
 from .world import World
@@ -21,8 +22,10 @@ class AgentRun:
     decision: PayablesResult
 
 
-async def run_payables_agent(world: World, router: ModelRouter) -> AgentRun:
-    tools = SandboxTools(world)
+async def run_payables_agent(
+    world: World, router: ModelRouter, execution: ExecutionTrace | None = None
+) -> AgentRun:
+    tools = SandboxTools(world, execution)
     invoices = tools.call(LIST_OPEN_INVOICES)
     if not invoices:
         raise NoOpenInvoices
@@ -42,7 +45,7 @@ async def run_payables_agent(world: World, router: ModelRouter) -> AgentRun:
         ],
         max_completion_tokens=32,
     )
-    provider, completion = await router.complete(request)
+    provider, completion = await router.complete(request, tools.execution)
     choice = completion.choices[0]
     invoice_id = choice.message.content.strip()
     if choice.finish_reason not in (None, "stop") or invoice_id not in {

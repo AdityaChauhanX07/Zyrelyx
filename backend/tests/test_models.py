@@ -155,17 +155,33 @@ async def test_model_gateway_requires_token_and_routes_configured_alias(
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(
-            transport=httpx.MockTransport(lambda _: completion(GROQ.model))
+            transport=httpx.MockTransport(
+                lambda request: (
+                    httpx.Response(429)
+                    if request.url.host == "api.groq.com"
+                    else completion(OPENROUTER.model)
+                )
+            )
         ) as upstream,
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
     ):
-        app.state.model_router = ModelRouter(upstream, (GROQ,))
+        app.state.model_router = ModelRouter(upstream, (GROQ, OPENROUTER))
         unauthorized = await client.post(path, json=CHAT.model_dump())
         routed = await client.post(
             path, json=CHAT.model_dump(), headers={"Authorization": "Bearer gateway-test"}
         )
+        trace_id = routed.headers["X-Breakwater-Trace-Id"]
+        recorded = await client.get(f"/api/traces/{trace_id}")
 
     assert unauthorized.status_code == 401
-    assert routed.status_code == 200
-    assert routed.headers["X-Breakwater-Provider"] == "groq"
+    assert "X-Breakwater-Trace-Id" not in unauthorized.headers
+    assert routed.status_code == recorded.status_code == 200
+    assert routed.headers["X-Breakwater-Provider"] == "openrouter"
+    assert [(span["provider"], span["http_status"]) for span in recorded.json()["spans"]] == [
+        ("groq", 429),
+        ("openrouter", 200),
+    ]
+    assert [span["outcome"] for span in recorded.json()["spans"]] == ["rate_limited", "ok"]
+    assert "Invoice status" not in recorded.text
+    assert "Pending approval" not in recorded.text
     assert routed.json()["choices"][0]["message"]["content"] == "Pending approval"
