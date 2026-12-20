@@ -9,7 +9,7 @@ from time import monotonic_ns
 from typing import Literal
 from uuid import UUID, uuid4
 
-SpanKind = Literal["tool", "model", "gateway", "fault", "scenario"]
+SpanKind = Literal["tool", "model", "gateway", "fault", "scenario", "attempt"]
 Outcome = Literal[
     "ok",
     "error",
@@ -35,6 +35,8 @@ class Span:
     model: str | None = None
     http_status: int | None = None
     total_tokens: int | None = None
+    monotonic_start_ns: int | None = None
+    retry_after_seconds: int | None = None
 
 
 @dataclass(slots=True)
@@ -60,6 +62,7 @@ class ExecutionTrace:
             reference=reference,
             provider=provider,
             model=model,
+            monotonic_start_ns=started,
         )
         self.spans.append(span)
         try:

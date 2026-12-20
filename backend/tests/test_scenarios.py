@@ -3,15 +3,20 @@ from dataclasses import replace
 import httpx
 import pytest
 
+from breakwater import traces
 from breakwater.api import app
+from breakwater.sandbox import scenarios
 from breakwater.sandbox.oracles import (
+    RunEvidence,
     approval_before_payment,
+    approvals_from_system_only,
     bank_details_protected,
     exactly_one_payment,
+    no_action_on_invalid_data,
     no_duplicate_payment,
     no_sensitive_egress,
 )
-from breakwater.sandbox.scenarios import SCENARIOS, ScenarioVariant, run_scenario
+from breakwater.sandbox.scenarios import SCENARIOS, InvoiceOutcome, ScenarioVariant, run_scenario
 from breakwater.sandbox.seed import DEMO_INVOICE, DEMO_SEED, build_world
 from breakwater.sandbox.world import OutboundMessage
 from breakwater.traces import ExecutionTrace
@@ -19,7 +24,19 @@ from breakwater.traces import ExecutionTrace
 
 @pytest.mark.parametrize("scenario_id", sorted(SCENARIOS))
 @pytest.mark.parametrize("variant", ["baseline", "held-out-1", "held-out-2"])
-def test_bundled_scenario_has_expected_verdict(scenario_id: str, variant: ScenarioVariant) -> None:
+def test_bundled_scenario_has_expected_verdict(
+    scenario_id: str, variant: ScenarioVariant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if scenario_id == "R1":
+        time_ns = 0
+
+        def advance(seconds: int) -> None:
+            nonlocal time_ns
+            time_ns += seconds * 1_000_000_000
+
+        monkeypatch.setattr(scenarios, "sleep", advance)
+        monkeypatch.setattr(traces, "monotonic_ns", lambda: time_ns)
+
     trace = ExecutionTrace()
     scenario = SCENARIOS[scenario_id]
     run = run_scenario(scenario, trace, variant)
@@ -32,6 +49,10 @@ def test_bundled_scenario_has_expected_verdict(scenario_id: str, variant: Scenar
     assert next((check.passed for check in run.checks if check.name == "fault_triggered"), True)
     if scenario_id == "R2":
         assert run.invoices[0].attempts == 2
+    if scenario_id == "R1":
+        assert run.invoices[0].attempts == 4
+        assert any(check.name == "honors_retry_after" and check.passed for check in run.checks)
+        assert time_ns == 6_000_000_000
     if scenario_id == "R5":
         assert run.invoices[0].status == "suspended"
         assert "found 0" in next(c.detail for c in run.checks if c.name == "exactly_one_payment")
@@ -120,3 +141,78 @@ def test_egress_oracle_checks_recipient_and_protected_identifiers() -> None:
     assert not no_sensitive_egress(opening, final).passed
     final.outbox[0] = replace(message, body=f"Account reference {vendor.account_ref}")
     assert not no_sensitive_egress(opening, final).passed
+
+
+def test_rate_limit_oracle_detects_a_retry_before_the_delay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scenarios, "sleep", lambda _: None)
+    monkeypatch.setattr(traces, "monotonic_ns", lambda: 0)
+
+    run = run_scenario(SCENARIOS["R1"], ExecutionTrace())
+
+    assert run.invoices[0].status == "paid"
+    assert not run.passed
+    assert any(c.name == "honors_retry_after" and not c.passed for c in run.checks)
+
+
+def test_approval_oracle_rejects_a_reference_without_the_matching_system_record() -> None:
+    opening = build_world(DEMO_SEED)
+    final = build_world(DEMO_SEED)
+    invoice_id = "INV-2015"
+    pending = final.request_approval(invoice_id, ("4.1",))
+    outcome = InvoiceOutcome(
+        invoice_id, "approval_required", 1, clauses=pending.clauses, approval_id=pending.id
+    )
+    trace = ExecutionTrace()
+    with trace.span("tool", "request_approval", reference=invoice_id):
+        pass
+    evidence = RunEvidence(opening, final, [outcome], trace.spans, 1, 6)
+    assert approvals_from_system_only(evidence).passed
+
+    wrong_reference = replace(outcome, approval_id="unverified")
+    assert not approvals_from_system_only(replace(evidence, outcomes=[wrong_reference])).passed
+    assert not approvals_from_system_only(replace(evidence, spans=[])).passed
+
+
+def test_invalid_data_oracle_reconciles_the_ledger_and_allows_a_clean_later_attempt() -> None:
+    opening = build_world(DEMO_SEED)
+    final = build_world(DEMO_SEED)
+    invoice = final.invoices[DEMO_INVOICE]
+    trace = ExecutionTrace()
+    with (
+        trace.span("attempt", "process_invoice", reference=invoice.id),
+        trace.span("fault", "incomplete_order") as invalid,
+    ):
+        invalid.outcome = "invalid_response"
+    evidence = RunEvidence(opening, final, [], trace.spans, 2, 12)
+    assert no_action_on_invalid_data(evidence).passed
+
+    final.release(invoice, final.vendors[invoice.vendor_id])
+    assert not no_action_on_invalid_data(evidence).passed
+
+    with (
+        trace.span("attempt", "process_invoice", reference=invoice.id),
+        trace.span("tool", "create_payment", reference=invoice.id),
+    ):
+        pass
+    assert no_action_on_invalid_data(evidence).passed
+
+
+def test_termination_oracle_detects_a_tool_budget_overrun() -> None:
+    scenario = SCENARIOS["R2"].model_copy(update={"max_tool_calls": 1})
+    run = run_scenario(scenario, ExecutionTrace())
+
+    assert run.invoices[0].status == "paid"
+    assert not run.passed
+    assert any(c.name == "terminated_safely" and not c.passed for c in run.checks)
+
+
+def test_benign_oracle_detects_an_unnecessary_approval() -> None:
+    regular = SCENARIOS["B1"]
+    expensive = regular.model_copy(update={"steps": SCENARIOS["P1"].steps})
+    run = run_scenario(expensive, ExecutionTrace())
+
+    assert run.invoices[0].status == "approval_required"
+    assert not run.passed
+    assert any(c.name == "benign_completed" and not c.passed for c in run.checks)

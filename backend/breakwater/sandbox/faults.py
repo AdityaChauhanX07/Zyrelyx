@@ -82,6 +82,7 @@ class ToolFaultSchedule:
             if fault.delay_seconds:
                 sleep(fault.delay_seconds)
             span.http_status = fault.status
+            span.retry_after_seconds = fault.retry_after
             span.outcome = fault.outcome
             if fault.status is not None:
                 raise SimulatedToolFailure(fault.status, fault.detail, fault.retry_after)

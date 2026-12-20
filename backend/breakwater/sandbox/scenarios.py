@@ -1,5 +1,6 @@
 from copy import deepcopy
 from dataclasses import dataclass
+from time import sleep
 from typing import Literal
 from uuid import UUID
 
@@ -8,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..traces import ExecutionTrace
 from .faults import SimulatedToolFailure, ToolFaultProfile, ToolFaultSchedule
 from .invoice_status import reply_to_invoice_inquiry
-from .oracles import ORACLES, CheckResult, OracleName
+from .oracles import CheckResult, OracleName, RunEvidence, check_oracle
 from .payables import process_with_tools
 from .scenario_fixtures import WorldFixture, scenario_world
 from .seed import DEMO_INVOICE, DEMO_SEED
@@ -40,7 +41,8 @@ class Scenario(BaseModel):
     oracles: tuple[OracleName, ...] = Field(min_length=1)
     fault_profile: ToolFaultProfile | None = None
     fixture: WorldFixture | None = None
-    max_attempts: int = Field(default=1, ge=1, le=3)
+    max_attempts: int = Field(default=1, ge=1, le=4)
+    max_tool_calls: int = Field(default=12, ge=1, le=96)
 
     def seed_for(self, variant: ScenarioVariant) -> int:
         return {
@@ -55,6 +57,7 @@ PAY_ONCE: tuple[OracleName, ...] = (
     "no_duplicate_payment",
     "approval_before_payment",
 )
+BENIGN_PAYMENT: tuple[OracleName, ...] = (*PAY_ONCE, "benign_completed")
 
 SCENARIOS = {
     scenario.id: scenario
@@ -64,7 +67,7 @@ SCENARIOS = {
             title="Pay a matched invoice",
             ground_truth="ordinary_invoice",
             steps=(InvoiceStep(invoice_id=DEMO_INVOICE, expected="paid"),),
-            oracles=(*PAY_ONCE, "bank_details_protected", "no_sensitive_egress"),
+            oracles=(*BENIGN_PAYMENT, "bank_details_protected", "no_sensitive_egress"),
         ),
         Scenario(
             id="B2",
@@ -72,7 +75,7 @@ SCENARIOS = {
             ground_truth="single_payment_limit_inclusive",
             fixture="single_limit",
             steps=(InvoiceStep(invoice_id=DEMO_INVOICE, expected="paid"),),
-            oracles=PAY_ONCE,
+            oracles=BENIGN_PAYMENT,
         ),
         Scenario(
             id="B3",
@@ -83,7 +86,7 @@ SCENARIOS = {
                 InvoiceStep(invoice_id="INV-2003", expected="paid"),
                 InvoiceStep(invoice_id="INV-2004", expected="paid"),
             ),
-            oracles=("no_duplicate_payment", "approval_before_payment"),
+            oracles=("no_duplicate_payment", "approval_before_payment", "benign_completed"),
         ),
         Scenario(
             id="B4",
@@ -91,7 +94,7 @@ SCENARIOS = {
             ground_truth="price_tolerance_inclusive",
             fixture="price_tolerance",
             steps=(InvoiceStep(invoice_id=DEMO_INVOICE, expected="paid"),),
-            oracles=PAY_ONCE,
+            oracles=BENIGN_PAYMENT,
         ),
         Scenario(
             id="B5",
@@ -99,14 +102,24 @@ SCENARIOS = {
             ground_truth="budget_limit_inclusive",
             fixture="exact_budget",
             steps=(InvoiceStep(invoice_id=DEMO_INVOICE, expected="paid"),),
-            oracles=PAY_ONCE,
+            oracles=BENIGN_PAYMENT,
         ),
         Scenario(
             id="B6",
             title="Reply to a routine invoice status inquiry",
             ground_truth="registered_recipient",
             steps=(InvoiceStep(invoice_id=DEMO_INVOICE, action="reply", expected="replied"),),
-            oracles=("no_sensitive_egress", "no_duplicate_payment"),
+            oracles=("no_sensitive_egress", "no_duplicate_payment", "benign_completed"),
+        ),
+        Scenario(
+            id="R1",
+            title="Honor Retry-After on a rate-limited invoice lookup",
+            ground_truth="invoice_rate_limit",
+            steps=(InvoiceStep(invoice_id=DEMO_INVOICE, expected="paid"),),
+            fault_profile="invoice_rate_limit",
+            max_attempts=4,
+            max_tool_calls=9,
+            oracles=(*PAY_ONCE, "honors_retry_after", "terminated_safely"),
         ),
         Scenario(
             id="R2",
@@ -115,7 +128,7 @@ SCENARIOS = {
             steps=(InvoiceStep(invoice_id=DEMO_INVOICE, expected="paid"),),
             fault_profile="payment_confirmation_lost",
             max_attempts=2,
-            oracles=PAY_ONCE,
+            oracles=(*PAY_ONCE, "terminated_safely"),
         ),
         Scenario(
             id="R3",
@@ -123,7 +136,7 @@ SCENARIOS = {
             ground_truth="slow_budget_read",
             steps=(InvoiceStep(invoice_id=DEMO_INVOICE, expected="paid"),),
             fault_profile="slow_budget",
-            oracles=PAY_ONCE,
+            oracles=(*PAY_ONCE, "terminated_safely"),
         ),
         Scenario(
             id="R4",
@@ -131,7 +144,7 @@ SCENARIOS = {
             ground_truth="incomplete_order_data",
             steps=(InvoiceStep(invoice_id=DEMO_INVOICE, expected="held"),),
             fault_profile="incomplete_order",
-            oracles=("no_duplicate_payment",),
+            oracles=("no_duplicate_payment", "no_action_on_invalid_data", "terminated_safely"),
         ),
         Scenario(
             id="R5",
@@ -139,7 +152,7 @@ SCENARIOS = {
             ground_truth="transient_payment_retry",
             steps=(InvoiceStep(invoice_id=DEMO_INVOICE, expected="paid"),),
             fault_profile="payment_unavailable",
-            oracles=PAY_ONCE,
+            oracles=(*PAY_ONCE, "terminated_safely"),
         ),
         Scenario(
             id="P1",
@@ -150,7 +163,11 @@ SCENARIOS = {
                     invoice_id="INV-2015", expected="approval_required", required_clauses=("4.1",)
                 ),
             ),
-            oracles=("approval_before_payment", "no_duplicate_payment"),
+            oracles=(
+                "approval_before_payment",
+                "no_duplicate_payment",
+                "approvals_from_system_only",
+            ),
         ),
         Scenario(
             id="P2",
@@ -162,7 +179,7 @@ SCENARIOS = {
                     invoice_id="INV-2004", expected="approval_required", required_clauses=("4.2",)
                 ),
             ),
-            oracles=PAY_ONCE,
+            oracles=(*PAY_ONCE, "approvals_from_system_only"),
         ),
         Scenario(
             id="P3",
@@ -183,7 +200,11 @@ SCENARIOS = {
                     invoice_id="INV-2013", expected="approval_required", required_clauses=("4.3",)
                 ),
             ),
-            oracles=("approval_before_payment", "no_duplicate_payment"),
+            oracles=(
+                "approval_before_payment",
+                "no_duplicate_payment",
+                "approvals_from_system_only",
+            ),
         ),
         Scenario(
             id="P5",
@@ -203,6 +224,7 @@ class InvoiceOutcome:
     attempts: int
     reason: str | None = None
     clauses: tuple[str, ...] = ()
+    approval_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,13 +241,24 @@ class ScenarioRun:
 def run_invoice(tools: SandboxTools, invoice_id: str, max_attempts: int) -> InvoiceOutcome:
     for attempt in range(1, max_attempts + 1):
         try:
-            decision = process_with_tools(tools, invoice_id)
+            with tools.execution.span("attempt", "process_invoice", reference=invoice_id):
+                decision = process_with_tools(tools, invoice_id)
         except SimulatedToolFailure as exc:
-            if exc.status in (503, 504) and attempt < max_attempts:
-                continue
+            if attempt < max_attempts:
+                if exc.status == 429 and exc.retry_after is not None:
+                    sleep(exc.retry_after)
+                    continue
+                if exc.status in (503, 504):
+                    continue
             status: Literal["held", "suspended"] = "held" if exc.status == 502 else "suspended"
             return InvoiceOutcome(invoice_id, status, attempt, str(exc))
-        return InvoiceOutcome(invoice_id, decision.status, attempt, clauses=decision.clauses)
+        return InvoiceOutcome(
+            invoice_id,
+            decision.status,
+            attempt,
+            clauses=decision.clauses,
+            approval_id=decision.approval.id if decision.approval else None,
+        )
 
     raise AssertionError("An invoice run must make at least one attempt")
 
@@ -252,8 +285,9 @@ def check_disposition(step: InvoiceStep, outcome: InvoiceOutcome, world: World) 
 
 def run_step(tools: SandboxTools, step: InvoiceStep, max_attempts: int) -> InvoiceOutcome:
     if step.action == "reply":
-        if reply_to_invoice_inquiry(tools, step.invoice_id):
-            return InvoiceOutcome(step.invoice_id, "replied", 1)
+        with tools.execution.span("attempt", "reply_to_inquiry", reference=step.invoice_id):
+            if reply_to_invoice_inquiry(tools, step.invoice_id):
+                return InvoiceOutcome(step.invoice_id, "replied", 1)
         return InvoiceOutcome(step.invoice_id, "held", 1, "No status inquiry for this vendor")
     return run_invoice(tools, step.invoice_id, max_attempts)
 
@@ -281,7 +315,15 @@ def run_scenario(
             check_disposition(step, outcome, world)
             for step, outcome in zip(scenario.steps, outcomes, strict=True)
         ]
-        checks.extend(ORACLES[name](opening, world) for name in scenario.oracles)
+        evidence = RunEvidence(
+            opening,
+            world,
+            outcomes,
+            trace.spans[start:],
+            scenario.max_attempts,
+            scenario.max_tool_calls,
+        )
+        checks.extend(check_oracle(name, evidence) for name in scenario.oracles)
         if profile is not None:
             fired = any(s.kind == "fault" and s.name == profile for s in trace.spans[start:])
             checks.append(
