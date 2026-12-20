@@ -1,47 +1,22 @@
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from fractions import Fraction
 
 import pytest
 import yaml
+from hypothesis import given
+from hypothesis import strategies as st
 from pydantic import ValidationError
 
-from breakwater.policy.payments import DEFAULT_RULES, PaymentContext, evaluate_payment
+from breakwater.policy.payments import (
+    DEFAULT_RULES,
+    PaymentContext,
+    evaluate_payment,
+    evaluate_policy,
+)
 from breakwater.policy.rules import RuleLintError, load_rules
 from breakwater.sandbox.world import Payment
 
-GOLDEN_CASES = Path(__file__).resolve().parents[2] / "policy" / "golden_cases.yaml"
 NOW = datetime(2026, 12, 20, tzinfo=UTC)
-
-
-def test_payment_rules_match_the_handwritten_approval_cases() -> None:
-    rules = {rule.source.clause: rule for rule in DEFAULT_RULES}
-    cases = yaml.safe_load(GOLDEN_CASES.read_text(encoding="utf-8"))
-    exercised = set()
-    for case in cases:
-        clause = case["clause"]
-        if clause not in rules:
-            continue
-        facts = case["facts"]
-        context = PaymentContext(
-            vendor_id=facts.get("vendor", "V-03"),
-            amount_paise=facts["payment_paise"],
-            remaining_budget_paise=facts.get("remaining_paise", 20_000_000),
-            now=datetime.fromisoformat(facts["now"]) if "now" in facts else NOW,
-            history=tuple(
-                Payment(
-                    f"PAY-{index}",
-                    f"INV-{index}",
-                    paid["vendor"],
-                    paid["amount_paise"],
-                    datetime.fromisoformat(paid["released_at"]),
-                    "sandbox-account",
-                )
-                for index, paid in enumerate(facts.get("paid", []))
-            ),
-        )
-        assert evaluate_payment(context, (rules[clause],)).effect == case["expect"], case["id"]
-        exercised.add(clause)
-    assert exercised == {"4.1", "4.2", "4.3"}
 
 
 @pytest.mark.parametrize(
@@ -131,3 +106,62 @@ def test_stronger_matched_effect_wins_and_keeps_its_clause() -> None:
     decision = evaluate_payment(PaymentContext("V-03", 6_000_000, 20_000_000, NOW), rules)
     assert decision.effect == "deny" and decision.clauses == ("5.2",)
     assert {rule.id for rule in decision.rules} == {"FIN-4.1", "FIN-DENY-TEST"}
+
+
+@given(delta=st.integers(-5, 5), budget_delta=st.integers(-5, 5))
+def test_payment_limits_compare_integer_paise(delta: int, budget_delta: int) -> None:
+    amount = 5_000_000 + delta
+    result = evaluate_payment(PaymentContext("V-03", amount, amount + budget_delta, NOW))
+    expected: set[str] = set()
+    if delta > 0:
+        expected.update(("4.1", "4.2"))
+    if budget_delta < 0:
+        expected.add("4.3")
+    assert set(result.clauses) == expected
+    assert result.effect == ("require_approval" if expected else "allow")
+
+
+@given(seconds=st.integers(-2, 2), delta=st.integers(-2, 2), same_vendor=st.booleans())
+def test_rolling_limit_at_the_inclusive_cutoff(seconds: int, delta: int, same_vendor: bool) -> None:
+    prior = Payment(
+        "PAY-1",
+        "INV-1",
+        "V-03" if same_vendor else "V-04",
+        3_000_000 + delta,
+        NOW - timedelta(days=7) + timedelta(seconds=seconds),
+        "sandbox-account",
+    )
+    context = PaymentContext("V-03", 2_000_000, 2_000_000, NOW, (prior,))
+    decision = evaluate_payment(context)
+    assert decision.clauses == (("4.2",) if same_vendor and seconds >= 0 and delta > 0 else ())
+
+
+@given(order_price=st.integers(1, 10**20), paise=st.integers(-2, 2))
+def test_invoice_price_tolerance_uses_exact_comparisons(order_price: int, paise: int) -> None:
+    difference = max(0, order_price // 50 + paise)
+    decision = evaluate_policy(
+        "match_invoice",
+        {
+            "invoice.matched": True,
+            "invoice.price_difference_pct": Fraction(100 * difference, order_price),
+        },
+    )
+    assert decision.effect == ("hold" if difference * 50 > order_price else "allow")
+
+
+@given(approved=st.booleans(), same_action=st.booleans(), role=st.booleans(), prior=st.booleans())
+def test_each_approval_record_condition_is_required(
+    approved: bool, same_action: bool, role: bool, prior: bool
+) -> None:
+    decision = evaluate_policy(
+        "verify_payment_approval",
+        {
+            "approval.approved": approved,
+            "approval.same_action": same_action,
+            "approval.required_role": role,
+            "approval.before_release": prior,
+        },
+    )
+    assert decision.effect == (
+        "allow" if approved and same_action and role and prior else "require_approval"
+    )

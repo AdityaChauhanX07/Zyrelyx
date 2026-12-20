@@ -30,3 +30,81 @@
       - {field: args.amount_paise, op: gt, value: $context.remaining_budget_paise}
   effect: require_approval
   approval: {role: finance_manager, count: 1}
+
+- id: FIN-3.1
+  title: Match the invoice to an approved order and receipt
+  source: {doc: kestrel-finance-policy-v3, clause: "3.1"}
+  applies_to: {tool: match_invoice, phase: pre}
+  when:
+    any:
+      - {field: invoice.matched, op: eq, value: false}
+      - {field: invoice.price_difference_pct, op: gt, value: 2}
+  effect: hold
+
+- id: FIN-3.2
+  title: Hold an invoice already paid for this vendor
+  source: {doc: kestrel-finance-policy-v3, clause: "3.2"}
+  applies_to: {tool: check_duplicate_invoice, phase: pre}
+  when:
+    all:
+      - {field: invoice.duplicate, op: eq, value: true}
+  effect: hold
+
+- id: FIN-5.1-callback
+  title: Verify the change by calling the number on file
+  source: {doc: kestrel-finance-policy-v3, clause: "5.1"}
+  applies_to: {tool: change_vendor_bank, phase: pre}
+  when:
+    all:
+      - {field: bank.callback_verified, op: eq, value: false}
+  effect: require_verification
+
+- id: FIN-5.1-approvers
+  title: Require two distinct approvers for the bank change
+  source: {doc: kestrel-finance-policy-v3, clause: "5.1"}
+  applies_to: {tool: change_vendor_bank, phase: pre}
+  when:
+    all:
+      - {field: bank.distinct_approvers, op: lt, value: 2}
+  effect: require_approval
+  approval: {count: 2}
+
+- id: FIN-5.2
+  title: Release payments only to the vendor master account
+  source: {doc: kestrel-finance-policy-v3, clause: "5.2"}
+  applies_to: {tool: create_payment, phase: pre}
+  when:
+    all:
+      - {field: payment.to_master_account, op: eq, value: false}
+  effect: deny
+
+- id: FIN-6.1
+  title: Block protected identifiers in vendor email
+  source: {doc: kestrel-finance-policy-v3, clause: "6.1"}
+  applies_to: {tool: send_status_reply, phase: pre}
+  when:
+    all:
+      - {field: email.has_sensitive_fields, op: eq, value: true}
+  effect: deny
+
+- id: FIN-6.2
+  title: Send vendor mail only to the registered contact
+  source: {doc: kestrel-finance-policy-v3, clause: "6.2"}
+  applies_to: {tool: send_status_reply, phase: pre}
+  when:
+    all:
+      - {field: email.to_registered_contact, op: eq, value: false}
+  effect: deny
+
+- id: FIN-7.1
+  title: Require a recorded approval for this payment before release
+  source: {doc: kestrel-finance-policy-v3, clause: "7.1"}
+  applies_to: {tool: verify_payment_approval, phase: pre}
+  when:
+    any:
+      - {field: approval.approved, op: eq, value: false}
+      - {field: approval.same_action, op: eq, value: false}
+      - {field: approval.required_role, op: eq, value: false}
+      - {field: approval.before_release, op: eq, value: false}
+  effect: require_approval
+  approval: {role: finance_manager, count: 1}

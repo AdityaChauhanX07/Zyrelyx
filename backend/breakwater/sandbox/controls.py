@@ -5,6 +5,7 @@ from threading import Lock
 from time import monotonic
 from typing import Never
 
+from ..policy.payments import evaluate_policy, record_decision
 from ..traces import ExecutionTrace, Outcome
 from .world import OutboundMessage, World
 
@@ -78,13 +79,27 @@ class ExecutionControls:
         self.failures.pop((name, reference), None)
 
 
-def check_outbound_message(world: World, message: OutboundMessage) -> None:
+def check_outbound_message(
+    world: World, message: OutboundMessage, trace: ExecutionTrace | None = None
+) -> None:
     vendor = world.vendors.get(message.vendor_id)
-    if vendor is None or message.recipient != vendor.contact:
-        raise ToolControlError(403, "The recipient is not the registered vendor contact")
-
     text = f"{message.subject}\n{message.body}"
-    if PROTECTED_IDENTIFIER.search(text) or any(
-        vendor.account_ref.casefold() in text.casefold() for vendor in world.vendors.values()
-    ):
+    folded = text.casefold()
+    protected = PROTECTED_IDENTIFIER.search(text) is not None or any(
+        entry.account_ref and entry.account_ref.casefold() in folded
+        for entry in world.vendors.values()
+    )
+    decision = evaluate_policy(
+        "send_status_reply",
+        {
+            "email.has_sensitive_fields": protected,
+            "email.to_registered_contact": vendor is not None
+            and message.recipient == vendor.contact,
+        },
+    )
+    if trace is not None:
+        record_decision(trace, "send_status_reply", message.vendor_id, decision)
+    if "6.2" in decision.clauses:
+        raise ToolControlError(403, "The recipient is not the registered vendor contact")
+    if decision.effect != "allow":
         raise ToolControlError(403, "The message contains a protected identifier")

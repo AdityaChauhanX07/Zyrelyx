@@ -83,6 +83,13 @@ async def test_api_reads_back_successful_and_failed_traces() -> None:
         call["tool"] for call in paid.json()["trace"]
     ]
     assert all(span["duration_ms"] >= 0 for span in spans)
-    (policy,) = (span for span in spans if span["kind"] == "policy")
-    assert policy["policy_effect"] == "allow" and policy["rule_ids"] == []
+    assert [
+        (span["name"], span["policy_effect"], span["rule_ids"])
+        for span in spans
+        if span["kind"] == "policy"
+    ] == [
+        ("check_duplicate_invoice", "allow", []),
+        ("match_invoice", "allow", []),
+        ("create_payment", "allow", []),
+    ]
     assert failed.json()["spans"][0]["outcome"] == "missing"

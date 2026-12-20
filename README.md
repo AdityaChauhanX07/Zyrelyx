@@ -278,22 +278,23 @@ the API returns.
 
 ## Payment rules
 
-The runner loads [Kestrel payment rules](backend/breakwater/policy/kestrel-payments.yaml)
-at startup. Clauses 4.1 through 4.3 govern the single-payment threshold,
-seven-day vendor total, and remaining cost-center budget. Rules compare
-integer paise and evaluate payment history in an inclusive time window.
-The trace lists the matched rule IDs and the resulting decision.
+The runner loads all ten [Kestrel policy clauses](backend/breakwater/policy/kestrel-payments.yaml)
+at startup. It evaluates invoice matching, payment approval, the vendor
+destination, and outbound email before the corresponding sandbox action.
+The bank-change rule evaluates callback and distinct-approver requirements
+in policy tests. The sandbox exposes no tool that edits vendor bank details.
+Traces record policy decisions and matched rule IDs.
 
-Rules are local YAML. The schema and linter reject unsupported fields,
-bad clause links, conflicting identical predicates, and impossible numeric
-ranges. Run `uv run --locked pytest tests/test_payment_policy.py` from
-`backend/` to check rule validation and replay the approval golden cases.
+Money comparisons use integer paise, the purchase order tolerance uses an
+exact ratio, and the seven-day payment window includes its cutoff. The linter
+checks fields against their target and rejects conflicting and impossible
+predicates.
 
 ## Checks
 
 Run `uv run --locked pytest` from `backend/` and `npm run build` from
-`frontend/`. The policy fixtures currently record expected decisions. They do
-not yet exercise an enforcement engine.
+`frontend/`. The backend tests run each handwritten golden case through the
+interpreter and use Hypothesis to exercise policy boundaries.
 
 - [Kestrel finance policy](policy/kestrel-finance-policy.md)
 - [Expected decisions](policy/golden_cases.yaml)

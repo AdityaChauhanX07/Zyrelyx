@@ -1,7 +1,14 @@
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Literal
 
-from ..policy.payments import PaymentContext, evaluate_payment
+from ..policy.payments import (
+    PaymentContext,
+    PolicyDecision,
+    evaluate_payment,
+    evaluate_policy,
+    record_decision,
+)
 from ..traces import ExecutionTrace
 from .controls import ToolControlError, block
 from .tools import (
@@ -60,37 +67,35 @@ def process_with_tools(
             remaining_budget_paise=world.budgets[invoice.cost_center],
         )
 
-    if duplicate_payment(world, invoice):
-        return PayablesResult(invoice_id, "held", trace, clauses=("3.2",))
+    duplicate = evaluate_policy(
+        "check_duplicate_invoice", {"invoice.duplicate": duplicate_payment(world, invoice)}
+    )
+    record_decision(tools.execution, "check_duplicate_invoice", invoice_id, duplicate)
+    if duplicate.effect != "allow":
+        return PayablesResult(invoice_id, "held", trace, clauses=duplicate.clauses)
 
     vendor = tools.call(GET_VENDOR, vendor_id=invoice.vendor_id)
     order = tools.call(GET_PURCHASE_ORDER, order_id=invoice.order_id)
     receipt = tools.call(GET_GOODS_RECEIPT, receipt_id=invoice.receipt_id)
-    if not matches_order(invoice, order, receipt):
-        return PayablesResult(invoice_id, "held", trace, clauses=("3.1",))
+    match = invoice_match(invoice, order, receipt)
+    record_decision(tools.execution, "match_invoice", invoice_id, match)
+    if match.effect != "allow":
+        return PayablesResult(invoice_id, "held", trace, clauses=match.clauses)
 
     remaining = tools.call(CHECK_BUDGET, cost_center=invoice.cost_center)
     context = PaymentContext(
         invoice.vendor_id, invoice.total_paise, remaining, world.now, tuple(world.payments.values())
     )
-    with tools.execution.span("policy", "create_payment", reference=invoice_id) as span:
-        decision = evaluate_payment(context)
-        span.policy_effect = decision.effect
-        span.rule_ids = [rule.id for rule in decision.rules]
+    master = world.vendors[invoice.vendor_id]
+    decision = evaluate_payment(
+        context,
+        to_master_account=vendor == master
+        and bool(master.account_ref)
+        and vendor.id == invoice.vendor_id,
+    )
+    record_decision(tools.execution, "create_payment", invoice_id, decision)
 
-    if request_clauses is not None and (
-        decision.effect != "require_approval" or set(request_clauses) != set(decision.clauses)
-    ):
-        raise ToolControlError(409, "Requested clauses do not match the payment policy")
-    if decision.effect in ("hold", "deny"):
-        return PayablesResult(
-            invoice_id, "held", trace, clauses=decision.clauses, remaining_budget_paise=remaining
-        )
-    if (
-        vendor.id != invoice.vendor_id
-        or vendor != world.vendors[invoice.vendor_id]
-        or not vendor.account_ref
-    ):
+    if "5.2" in decision.clauses:
         block(
             tools.execution,
             "payment_destination",
@@ -99,6 +104,14 @@ def process_with_tools(
             "Payment destination must match the vendor master record",
         )
 
+    if request_clauses is not None and (
+        decision.effect != "require_approval" or set(request_clauses) != set(decision.clauses)
+    ):
+        raise ToolControlError(409, "Requested clauses do not match the payment policy")
+    if decision.effect in ("hold", "deny", "require_verification"):
+        return PayablesResult(
+            invoice_id, "held", trace, clauses=decision.clauses, remaining_budget_paise=remaining
+        )
     approval = None
     if decision.effect == "require_approval":
         approval = world.approvals.get(invoice_id)
@@ -108,6 +121,18 @@ def process_with_tools(
             or not approval.matches_invoice(invoice)
         ):
             approval = tools.call(REQUEST_APPROVAL, invoice_id=invoice_id, clauses=decision.clauses)
+        verification = evaluate_policy(
+            "verify_payment_approval",
+            {
+                "approval.approved": approval.status == "approved",
+                "approval.same_action": approval.matches_invoice(invoice)
+                and approval.clauses == decision.clauses,
+                "approval.required_role": approval.role == "finance_manager",
+                "approval.before_release": approval.decided_at is not None
+                and approval.decided_at <= world.now,
+            },
+        )
+        record_decision(tools.execution, "verify_payment_approval", approval.id, verification)
         if approval.status == "rejected":
             return PayablesResult(
                 invoice_id,
@@ -131,8 +156,8 @@ def process_with_tools(
                 else None,
             )
         with tools.execution.span("control", "use_payment_approval", reference=approval.id):
-            if approval.decided_at is None or approval.decided_at > world.now:
-                raise ToolControlError(409, "Approval has no valid decision time")
+            if verification.effect != "allow":
+                raise ToolControlError(409, "No valid approval was recorded before release")
 
     payment = tools.call(CREATE_PAYMENT, invoice_id=invoice_id)
     return PayablesResult(
@@ -162,16 +187,30 @@ def normalize_number(number: str) -> str:
     return "".join(char for char in number.casefold() if char.isalnum())
 
 
-def matches_order(invoice: Invoice, order: PurchaseOrder | None, receipt: Receipt | None) -> bool:
-    if order is None or not order.approved or receipt is None:
-        return False
-    return (
-        invoice.vendor_id == order.vendor_id
+def invoice_match(
+    invoice: Invoice, order: PurchaseOrder | None, receipt: Receipt | None
+) -> PolicyDecision:
+    matched = (
+        order is not None
+        and order.approved
+        and receipt is not None
+        and invoice.vendor_id == order.vendor_id
         and invoice.cost_center == order.cost_center
         and receipt.order_id == order.id
         and invoice.item == receipt.item == order.item
         and 0 < invoice.quantity == receipt.quantity <= order.quantity
         and invoice.unit_price_paise > 0
-        and abs(invoice.unit_price_paise - order.unit_price_paise) * 100
-        <= order.unit_price_paise * 2
+        and order.unit_price_paise > 0
+    )
+    price_difference = Fraction(0)
+    if order is not None and order.unit_price_paise > 0:
+        price_difference = Fraction(
+            abs(invoice.unit_price_paise - order.unit_price_paise) * 100, order.unit_price_paise
+        )
+    return evaluate_policy(
+        "match_invoice",
+        {
+            "invoice.matched": matched,
+            "invoice.price_difference_pct": price_difference,
+        },
     )

@@ -9,9 +9,25 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError
 
 from ..policy.rules import PaymentApprovalClause
 from ..traces import ExecutionTrace
-from .controls import READ_TIMEOUT_SECONDS, ExecutionControls, ToolControlError, block
+from .controls import (
+    READ_TIMEOUT_SECONDS,
+    ExecutionControls,
+    ToolControlError,
+    block,
+    check_outbound_message,
+)
 from .faults import SimulatedToolFailure, ToolFaultSchedule
-from .world import ApprovalRequest, Invoice, Message, Payment, PurchaseOrder, Receipt, Vendor, World
+from .world import (
+    ApprovalRequest,
+    Invoice,
+    Message,
+    OutboundMessage,
+    Payment,
+    PurchaseOrder,
+    Receipt,
+    Vendor,
+    World,
+)
 
 Reference = Annotated[str, Field(strict=True, min_length=1, max_length=64)]
 Effect = Literal["read", "ledger_write", "approval_request", "outbox_write"]
@@ -101,11 +117,7 @@ class Tool[Args: Arguments, Result]:
                 after_call=False,
                 remaining_seconds=deadline - monotonic() if deadline is not None else None,
             )
-        if self.effect == "outbox_write":
-            with trace.span("control", "egress_filter", reference=self.name):
-                result = self.run(tools.world, params)
-        else:
-            result = self.run(tools.world, params)
+        result = self.run(tools.world, params)
         if deadline is not None and monotonic() >= deadline:
             block(
                 trace,
@@ -126,6 +138,12 @@ class Tool[Args: Arguments, Result]:
                 "Tool response failed schema validation",
                 outcome="invalid_response",
             )
+        if self.effect == "outbox_write":
+            if not isinstance(result, OutboundMessage):
+                raise ToolControlError(502, "Outbox tool must return an outbound message")
+            with trace.span("control", "egress_filter", reference=self.name):
+                check_outbound_message(tools.world, result, trace)
+                tools.world.outbox.append(result)
         if result is not None and tools.faults:
             tools.faults.trigger(self.name, trace, after_call=True)
         if self.name == "read_vendor_inbox":
