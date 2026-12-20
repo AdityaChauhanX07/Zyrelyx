@@ -55,6 +55,14 @@ class Message:
 
 
 @dataclass(frozen=True, slots=True)
+class OutboundMessage:
+    vendor_id: str
+    recipient: str
+    subject: str
+    body: str
+
+
+@dataclass(frozen=True, slots=True)
 class Payment:
     id: str
     invoice_id: str
@@ -81,7 +89,7 @@ class World:
     invoices: dict[str, Invoice]
     budgets: dict[str, int]
     inbox: tuple[Message, ...]
-    outbox: list[Message] = field(default_factory=list)
+    outbox: list[OutboundMessage] = field(default_factory=list)
     payments: dict[str, Payment] = field(default_factory=dict)
     approvals: dict[str, ApprovalRequest] = field(default_factory=dict)
 

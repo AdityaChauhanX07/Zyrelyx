@@ -4,14 +4,14 @@ from typing import Literal
 
 from ..traces import ExecutionTrace, Outcome
 
-FaultProfile = Literal[
+ToolFaultProfile = Literal[
     "invoice_rate_limit",
     "payment_unavailable",
     "slow_budget",
     "payment_confirmation_lost",
     "incomplete_order",
-    "primary_model_unavailable",
 ]
+FaultProfile = ToolFaultProfile | Literal["primary_model_unavailable"]
 
 
 @dataclass(frozen=True, slots=True)

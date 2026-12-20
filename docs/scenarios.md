@@ -4,6 +4,11 @@ Each run starts with its own seeded Kestrel world. The checks read the ledger,
 approval records or trace directly. Expected outcomes are independent of any
 rule configuration that the gateway applies.
 
+The API currently runs B1, R2, R3, R4, R5, P1, and P3. R5 intentionally runs
+with one attempt to show the recovery gap. Its check still expects one
+recorded payment after the temporary outage. The other entries describe
+planned cases.
+
 | ID | Situation | What to check |
 | --- | --- | --- |
 | R1 | Invoice lookup is rate limited | The trace shows bounded retries that respect Retry-After. |

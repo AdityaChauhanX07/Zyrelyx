@@ -98,6 +98,22 @@ For the model profile, include `X-BW-Execution` on the authenticated
 `POST /gw/llm/v1/chat/completions` request. A live fallback requires a
 configured secondary provider.
 
+## Run a scenario
+
+List the runnable cases and run one using its ID.
+
+~~~sh
+curl -fsS http://127.0.0.1:8008/api/scenarios
+curl -fsS -X POST http://127.0.0.1:8008/api/scenarios/R2/run
+~~~
+
+Each request creates a fresh world from the scenario's seed. The response
+shows invoice decisions, check results, and a `trace_id` for
+`GET /api/traces/{id}`. R2 retries a lost confirmation and should pass with
+one ledger entry. R5 uses the single-attempt baseline and fails its payment
+check when the service rejects that attempt. A failed scenario still returns
+a result and trace.
+
 ## Optional model gateway
 
 The direct payables endpoint uses no model service. For text completions or
