@@ -126,11 +126,14 @@ class RunWorker:
         with self.checkpointer() as saver:
             pipeline = graph.compile(checkpointer=saver)
             checkpoint = pipeline.get_state(config)
-            if checkpoint.next:
-                cursor = pipeline.invoke(None, config, durability="sync")
-            elif not checkpoint.values:
-                cursor = pipeline.invoke({"position": 0}, config, durability="sync")
-            else:
-                cursor = checkpoint.values
+            cursor = (
+                pipeline.invoke(None, config, durability="sync")
+                if checkpoint.next
+                else checkpoint.values
+            )
+            position = cursor.get("position", 0)
+            if position < plan.total:
+                # A saved trial write can survive without a scheduled successor.
+                cursor = pipeline.invoke({"position": position}, config, durability="sync")
             if cursor["position"] != plan.total:
                 raise RuntimeError("Suite stopped before reaching its last trial")

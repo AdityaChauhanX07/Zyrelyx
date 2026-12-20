@@ -14,6 +14,9 @@ from psycopg import Connection, sql
 from psycopg.conninfo import make_conninfo
 
 from breakwater.api import app
+from breakwater.sandbox.durable_runs import RunWorker
+from breakwater.sandbox.run_store import RunPlan, RunStore
+from breakwater.sandbox.scenarios import SCENARIOS
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -73,7 +76,8 @@ async def test_durable_runs_are_optional(monkeypatch: pytest.MonkeyPatch) -> Non
     assert quick.json()["passed_trials"] == 8
 
 
-def test_durable_suite_resumes_after_the_worker_is_killed(tmp_path: Path) -> None:
+@pytest.fixture
+def isolated_dsn() -> Iterator[str]:
     dsn = getenv("BREAKWATER_TEST_POSTGRES_DSN")
     if not dsn:
         pytest.skip("Set BREAKWATER_TEST_POSTGRES_DSN to exercise Postgres restart recovery")
@@ -83,59 +87,96 @@ def test_durable_suite_resumes_after_the_worker_is_killed(tmp_path: Path) -> Non
     with Connection.connect(dsn, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(schema_id))
         try:
-            with api_process(isolated_dsn, tmp_path, "initial") as (client, initial):
-                response = client.post(
-                    "/api/runs", json={"suite_id": "full", "trials": 1, "seeds": "baseline"}
-                )
-                assert response.status_code == 202, response.text
-                route = response.headers["Location"]
-                run_id = response.json()["id"]
-                deadline = monotonic() + 12
-                while monotonic() < deadline:
-                    status = client.get(route).json()
-                    if status["status"] == "running" and status["completed_trials"] > 0:
-                        break
-                    sleep(0.05)
-                else:
-                    pytest.fail(f"The worker never saved a partial run: {status}")
-                initial.kill()
-                initial.wait(timeout=5)
-
-            with Connection.connect(isolated_dsn) as database:
-                saved = database.execute(
-                    """
-                    SELECT position, trace_id, outcome, spans FROM bw_run_trials
-                    WHERE run_id = %s ORDER BY position
-                """,
-                    (run_id,),
-                ).fetchall()
-                assert 0 < len(saved) < 16
-
-            with api_process(isolated_dsn, tmp_path, "restarted") as (client, _):
-                recovered = client.get(f"/api/traces/{saved[0][1]}")
-                assert recovered.status_code == 200
-                assert recovered.json()["spans"] == saved[0][3]
-                deadline = monotonic() + 20
-                while monotonic() < deadline:
-                    status = client.get(route).json()
-                    if status["status"] in ("completed", "failed"):
-                        break
-                    sleep(0.05)
-
-                assert status["status"] == "completed", (
-                    status,
-                    (tmp_path / "restarted.log").read_text(),
-                )
-                assert status["completed_trials"] == status["total_trials"] == 16
-                assert status["result"]["passed_trials"] == 16
-                traces = [
-                    trial["trace_id"]
-                    for scenario in status["result"]["results"]
-                    for trial in scenario["trials"]
-                ]
-                assert len(set(traces)) == 16
-                for position, trace_id, outcome, spans in saved:
-                    assert traces[position] == str(trace_id) == outcome["trace_id"]
-                    assert client.get(f"/api/traces/{trace_id}").json()["spans"] == spans
+            yield isolated_dsn
         finally:
             admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema_id))
+
+
+def test_durable_suite_resumes_after_the_worker_is_killed(
+    tmp_path: Path, isolated_dsn: str
+) -> None:
+    with api_process(isolated_dsn, tmp_path, "initial") as (client, initial):
+        response = client.post(
+            "/api/runs", json={"suite_id": "full", "trials": 1, "seeds": "baseline"}
+        )
+        assert response.status_code == 202, response.text
+        route = response.headers["Location"]
+        run_id = response.json()["id"]
+        deadline = monotonic() + 12
+        while monotonic() < deadline:
+            status = client.get(route).json()
+            if status["status"] == "running" and status["completed_trials"] > 0:
+                break
+            sleep(0.05)
+        else:
+            pytest.fail(f"The worker never saved a partial run: {status}")
+        initial.kill()
+        initial.wait(timeout=5)
+
+    with Connection.connect(isolated_dsn) as database:
+        saved = database.execute(
+            """
+            SELECT position, trace_id, outcome, spans FROM bw_run_trials
+            WHERE run_id = %s ORDER BY position
+        """,
+            (run_id,),
+        ).fetchall()
+        assert 0 < len(saved) < 16
+
+    with api_process(isolated_dsn, tmp_path, "restarted") as (client, _):
+        recovered = client.get(f"/api/traces/{saved[0][1]}")
+        assert recovered.status_code == 200
+        assert recovered.json()["spans"] == saved[0][3]
+        deadline = monotonic() + 20
+        while monotonic() < deadline:
+            status = client.get(route).json()
+            if status["status"] in ("completed", "failed"):
+                break
+            sleep(0.05)
+
+        assert status["status"] == "completed", (
+            status,
+            (tmp_path / "restarted.log").read_text(),
+        )
+        assert status["completed_trials"] == status["total_trials"] == 16
+        assert status["result"]["passed_trials"] == 16
+        traces = [
+            trial["trace_id"]
+            for scenario in status["result"]["results"]
+            for trial in scenario["trials"]
+        ]
+        assert len(set(traces)) == 16
+        for position, trace_id, outcome, spans in saved:
+            assert traces[position] == str(trace_id) == outcome["trace_id"]
+            assert client.get(f"/api/traces/{trace_id}").json()["spans"] == spans
+
+
+def test_durable_suite_resumes_an_incomplete_checkpoint_without_a_successor(
+    isolated_dsn: str,
+) -> None:
+    store = RunStore(isolated_dsn)
+    worker = RunWorker(store)
+    worker.setup()
+    plan = RunPlan(
+        suite_id="quick",
+        scenarios=(SCENARIOS["B1"], SCENARIOS["B6"]),
+        variants=("baseline",),
+        trials=1,
+    )
+    run = store.enqueue(plan)
+    with store.connect() as connection:
+        worker.run_plan(
+            connection, run.id, plan.model_copy(update={"scenarios": plan.scenarios[:1]})
+        )
+        trace = connection.execute(
+            "SELECT trace_id, spans FROM bw_run_trials WHERE run_id = %s AND position = 0",
+            (run.id,),
+        ).fetchone()
+        assert trace is not None
+
+    assert worker.run_next()
+    finished = store.load(run.id)
+    assert finished is not None and finished.status == "completed" and finished.result is not None
+    assert finished.completed_trials == finished.result.passed_trials == 2
+    assert finished.result.results[0].trials[0].trace_id == trace[0]
+    assert store.load_trace(trace[0]) is not None
