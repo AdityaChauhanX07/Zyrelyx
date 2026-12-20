@@ -145,6 +145,48 @@ def test_provider_settings_follow_catalog_order(monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.mark.asyncio
+async def test_execution_can_simulate_primary_outage_without_contacting_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("BREAKWATER_MODEL_GATEWAY_TOKEN", "gateway-test")
+    contacted: list[str | None] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        contacted.append(request.url.host)
+        return completion(OPENROUTER.model)
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.MockTransport(respond)) as upstream,
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        app.state.model_router = ModelRouter(upstream, (GROQ, OPENROUTER))
+        opened = await client.post(
+            "/api/sandbox/executions", json={"fault_profile": "primary_model_unavailable"}
+        )
+        response = await client.post(
+            "/gw/llm/v1/chat/completions",
+            json=CHAT.model_dump(),
+            headers={
+                "Authorization": "Bearer gateway-test",
+                "X-BW-Execution": opened.json()["id"],
+            },
+        )
+        trace = await client.get("/api/traces/" + response.headers["X-Breakwater-Trace-Id"])
+
+    assert opened.status_code == 201
+    assert response.status_code == 200
+    assert response.headers["X-Breakwater-Provider"] == "openrouter"
+    assert contacted == ["openrouter.ai"]
+    assert [(span["kind"], span["provider"]) for span in trace.json()["spans"]] == [
+        ("fault", "groq"),
+        ("model", "openrouter"),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_model_gateway_requires_token_and_routes_configured_alias(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

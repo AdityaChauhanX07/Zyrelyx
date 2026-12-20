@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..traces import ExecutionTrace
+from .faults import ToolFaultSchedule
 from .world import ApprovalRequest, Invoice, Message, Payment, PurchaseOrder, Receipt, Vendor, World
 
 Reference = Annotated[str, Field(strict=True, min_length=1, max_length=64)]
@@ -74,17 +75,28 @@ class Tool[Args: Arguments, Result]:
         reference = getattr(params, self.reference_field) if self.reference_field else None
         tools.trace.append(ToolCall(self.name, reference))
         with tools.execution.span("tool", self.name, reference=reference) as span:
+            if tools.faults:
+                tools.faults.trigger(self.name, tools.execution, after_call=False)
             result = self.run(tools.world, params)
             if result is None:
                 span.outcome = "missing"
+            elif tools.faults:
+                tools.faults.trigger(self.name, tools.execution, after_call=True)
             return result
 
 
 class SandboxTools:
-    def __init__(self, world: World, execution: ExecutionTrace | None = None) -> None:
+    def __init__(
+        self,
+        world: World,
+        execution: ExecutionTrace | None = None,
+        *,
+        faults: ToolFaultSchedule | None = None,
+    ) -> None:
         self.world = world
         self.trace: list[ToolCall] = []
         self.execution = execution if execution is not None else ExecutionTrace()
+        self.faults = faults
 
     def call[Args: Arguments, Result](
         self, tool: Tool[Args, Result], **arguments: object

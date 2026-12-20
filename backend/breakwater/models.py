@@ -143,11 +143,27 @@ class ModelRouter:
         }
 
     async def complete(
-        self, request: ChatRequest, execution: ExecutionTrace | None = None
+        self,
+        request: ChatRequest,
+        execution: ExecutionTrace | None = None,
+        *,
+        primary_unavailable: bool = False,
     ) -> tuple[str, ChatCompletion]:
         trace = execution if execution is not None else ExecutionTrace()
         attempted = False
-        for provider in self.providers:
+        for index, provider in enumerate(self.providers):
+            if index == 0 and primary_unavailable:
+                with trace.span(
+                    "fault",
+                    "primary_model_unavailable",
+                    provider=provider.name,
+                    model=provider.model,
+                ) as span:
+                    span.http_status = 503
+                    span.outcome = "http_error"
+                attempted = True
+                continue
+
             quota = self.quotas[provider.name]
             if not quota.take(provider, self.clock(), self.wall_clock().date()):
                 continue

@@ -75,6 +75,29 @@ Execution IDs give access to their synthetic sandbox. Keep them private.
 Executions expire after 15 minutes and are cleared when the API process
 restarts. Saved traces remain available from SQLite.
 
+### Simulate a service failure
+
+Add one `fault_profile` to the body of `POST /api/sandbox/executions`.
+For example, open an execution with
+`{"seed": 4207, "fault_profile": "payment_confirmation_lost"}` and
+call `create_payment` for `INV-2001` twice with its execution ID.
+The first call returns 504 after recording the simulated payment. The retry
+returns that same payment. Look up either response's trace ID to inspect the
+tool calls and the simulated failure.
+
+| Profile | Behavior within that execution |
+| --- | --- |
+| `invoice_rate_limit` | The first three invoice lookups return HTTP 429 with `Retry-After: 2`. |
+| `payment_unavailable` | The first ledger write returns HTTP 503 before changing the ledger. |
+| `slow_budget` | The first budget lookup takes an extra 250 ms. |
+| `payment_confirmation_lost` | The first successful ledger write returns HTTP 504 after changing the ledger. |
+| `incomplete_order` | The first purchase order response returns HTTP 502 for incomplete data. |
+| `primary_model_unavailable` | The model gateway skips the primary provider for that execution and uses its usual fallback. |
+
+For the model profile, include `X-BW-Execution` on the authenticated
+`POST /gw/llm/v1/chat/completions` request. A live fallback requires a
+configured secondary provider.
+
 ## Optional model gateway
 
 The direct payables endpoint uses no model service. For text completions or

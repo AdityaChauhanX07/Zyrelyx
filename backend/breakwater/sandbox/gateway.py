@@ -2,6 +2,7 @@ from threading import Lock
 from time import monotonic
 from uuid import UUID, uuid4
 
+from .faults import TOOL_FAULTS, FaultProfile, ToolFaultSchedule
 from .payables import process_with_tools
 from .seed import build_world
 from .tools import CREATE_PAYMENT, TOOL_CATALOG, InvoiceRef, SandboxTools
@@ -17,10 +18,16 @@ class ExecutionCapacityReached(Exception):
 
 
 class SandboxExecution:
-    def __init__(self, world: World, expires_at: float) -> None:
+    def __init__(self, world: World, expires_at: float, fault_profile: FaultProfile | None) -> None:
         self.world = world
         self.expires_at = expires_at
         self.lock = Lock()
+        self.fault_profile = fault_profile
+        self.tool_faults = (
+            ToolFaultSchedule(fault_profile)
+            if fault_profile is not None and fault_profile in TOOL_FAULTS
+            else None
+        )
 
 
 class SandboxExecutions:
@@ -28,7 +35,7 @@ class SandboxExecutions:
         self.active: dict[UUID, SandboxExecution] = {}
         self.lock = Lock()
 
-    def create(self, seed: int) -> UUID:
+    def create(self, seed: int, fault_profile: FaultProfile | None = None) -> UUID:
         with self.lock:
             now = monotonic()
             self.active = {
@@ -41,7 +48,7 @@ class SandboxExecutions:
 
             execution_id = uuid4()
             self.active[execution_id] = SandboxExecution(
-                build_world(seed), now + EXECUTION_TTL_SECONDS
+                build_world(seed), now + EXECUTION_TTL_SECONDS, fault_profile
             )
             return execution_id
 

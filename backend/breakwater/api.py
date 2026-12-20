@@ -29,10 +29,12 @@ from .sandbox.agent import (
     NoOpenInvoices,
     run_payables_agent,
 )
+from .sandbox.faults import FaultProfile, SimulatedToolFailure
 from .sandbox.gateway import (
     EXECUTION_TTL_SECONDS,
     TOOLS_BY_NAME,
     ExecutionCapacityReached,
+    SandboxExecution,
     SandboxExecutions,
     call_tool,
 )
@@ -133,6 +135,17 @@ def sandbox_executions(request: Request) -> SandboxExecutions:
     return executions
 
 
+def find_sandbox(executions: SandboxExecutions, sandbox_id: UUID) -> SandboxExecution:
+    sandbox = executions.get(sandbox_id)
+    if sandbox is None:
+        raise HTTPException(status_code=404, detail="Sandbox execution expired or not found")
+    return sandbox
+
+
+class SandboxExecutionRequest(SandboxRequest):
+    fault_profile: FaultProfile | None = None
+
+
 class OpenedExecution(BaseModel):
     id: UUID
     expires_in_seconds: int
@@ -140,12 +153,13 @@ class OpenedExecution(BaseModel):
 
 @app.post("/api/sandbox/executions", status_code=201)
 def open_sandbox_execution(
-    body: SandboxRequest,
+    body: SandboxExecutionRequest,
     executions: Annotated[SandboxExecutions, Depends(sandbox_executions)],
 ) -> OpenedExecution:
     try:
         return OpenedExecution(
-            id=executions.create(body.seed), expires_in_seconds=EXECUTION_TTL_SECONDS
+            id=executions.create(body.seed, body.fault_profile),
+            expires_in_seconds=EXECUTION_TTL_SECONDS,
         )
     except ExecutionCapacityReached as exc:
         raise HTTPException(status_code=429, detail="Sandbox execution capacity reached") from exc
@@ -161,13 +175,15 @@ def sandbox_tool(
 ) -> object:
     if tool_name not in TOOLS_BY_NAME:
         raise HTTPException(status_code=404, detail="Sandbox tool not found")
-    sandbox = executions.get(sandbox_id)
-    if sandbox is None:
-        raise HTTPException(status_code=404, detail="Sandbox execution expired or not found")
+    sandbox = find_sandbox(executions, sandbox_id)
 
     with execution.span("gateway", tool_name), sandbox.lock:
         try:
-            return call_tool(SandboxTools(sandbox.world, execution), tool_name, arguments)
+            tools = SandboxTools(sandbox.world, execution, faults=sandbox.tool_faults)
+            return call_tool(tools, tool_name, arguments)
+        except SimulatedToolFailure as exc:
+            headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
+            raise HTTPException(status_code=exc.status, detail=str(exc), headers=headers) from exc
         except ValidationError as exc:
             raise HTTPException(
                 status_code=422,
@@ -231,9 +247,17 @@ async def chat_completion(
     response: Response,
     router: Annotated[ModelRouter, Depends(require_model_router)],
     execution: TracedExecution,
+    executions: Annotated[SandboxExecutions, Depends(sandbox_executions)],
+    sandbox_id: Annotated[UUID | None, Header(alias="X-BW-Execution")] = None,
 ) -> ChatCompletion:
+    sandbox = find_sandbox(executions, sandbox_id) if sandbox_id is not None else None
     with model_errors():
-        provider, completion = await router.complete(body, execution)
+        provider, completion = await router.complete(
+            body,
+            execution,
+            primary_unavailable=sandbox is not None
+            and sandbox.fault_profile == "primary_model_unavailable",
+        )
 
     response.headers["X-Breakwater-Provider"] = provider
     return completion
