@@ -1,5 +1,6 @@
 from asyncio import to_thread
 from collections.abc import AsyncIterator, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from os import getenv
 from pathlib import Path
@@ -43,6 +44,16 @@ from .sandbox.gateway import (
 from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
 from .sandbox.scenarios import SCENARIOS, Scenario, ScenarioRun, ScenarioVariant, run_scenario
 from .sandbox.seed import DEMO_INVOICE, DEMO_SEED, build_world
+from .sandbox.suites import (
+    MAX_TRIALS,
+    SUITE_WORKERS,
+    SUITES,
+    Suite,
+    SuiteBusy,
+    SuiteRun,
+    SuiteRunner,
+    VariantSelection,
+)
 from .sandbox.tools import LIST_OPEN_INVOICES, TOOL_CATALOG, SandboxTools, ToolSpec
 from .sandbox.world import Invoice
 from .traces import ExecutionTrace, TraceStore
@@ -79,11 +90,13 @@ class AgentRequest(SandboxRequest):
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     gateway_token = getenv("BREAKWATER_MODEL_GATEWAY_TOKEN")
     providers = configured_providers() if gateway_token else ()
-    async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
-        app.state.model_gateway_token = gateway_token
-        app.state.model_router = ModelRouter(client, providers)
-        app.state.sandbox_executions = SandboxExecutions()
-        yield
+    with ThreadPoolExecutor(max_workers=SUITE_WORKERS, thread_name_prefix="suite") as workers:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+            app.state.model_gateway_token = gateway_token
+            app.state.model_router = ModelRouter(client, providers)
+            app.state.sandbox_executions = SandboxExecutions()
+            app.state.suite_runner = SuiteRunner(workers)
+            yield
 
 
 app = FastAPI(title="Breakwater", lifespan=lifespan)
@@ -162,6 +175,35 @@ def execute_scenario(
     if scenario is None:
         raise HTTPException(status_code=404, detail="Scenario not found")
     return run_scenario(scenario, execution, variant)
+
+
+@app.get("/api/suites")
+def suites() -> list[Suite]:
+    return list(SUITES.values())
+
+
+@app.post("/api/suites/{suite_id}/run")
+async def execute_suite(
+    suite_id: str,
+    request: Request,
+    store: Annotated[TraceStore, Depends(trace_store)],
+    trials: Annotated[int | None, Query(ge=1, le=MAX_TRIALS)] = None,
+    seeds: VariantSelection | None = None,
+) -> SuiteRun:
+    suite = SUITES.get(suite_id)
+    if suite is None:
+        raise HTTPException(status_code=404, detail="Suite not found")
+
+    runner: SuiteRunner = request.app.state.suite_runner
+    try:
+        return await runner.run(
+            suite,
+            store,
+            trials if trials is not None else suite.default_trials,
+            seeds if seeds is not None else suite.default_seeds,
+        )
+    except SuiteBusy as exc:
+        raise HTTPException(status_code=429, detail="A suite is already running") from exc
 
 
 def sandbox_executions(request: Request) -> SandboxExecutions:

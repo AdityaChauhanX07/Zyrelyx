@@ -143,6 +143,27 @@ one ledger entry. R5 uses the single-attempt baseline and fails its payment
 check when the service rejects that attempt. A failed scenario still returns
 a result and trace.
 
+## Run a suite
+
+`GET /api/suites` lists the quick and full suites. Quick runs eight
+scenarios once at the baseline seed. Full runs the complete catalog three
+times for each baseline and held-out seed.
+
+~~~sh
+curl -fsS -X POST http://127.0.0.1:8008/api/suites/quick/run
+curl -fsS -X POST 'http://127.0.0.1:8008/api/suites/full/run?trials=2&seeds=held-out'
+~~~
+
+Use `trials=1` through `trials=3` and `seeds=baseline`, `seeds=held-out`,
+or `seeds=all` to override the defaults. Results are grouped by scenario
+and seed, with a pass count, a passed, failed, or flaky verdict, and a saved
+trace per trial. A flaky verdict means repeated runs of the same scenario and
+seed gave mixed results.
+
+The suite runs entirely on synthetic data. It uses up to four local workers
+and accepts one suite at a time per API process. Each trial builds a fresh
+world before running its checks.
+
 ## Optional model gateway
 
 The direct payables endpoint uses no model service. For text completions or
