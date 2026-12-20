@@ -45,6 +45,11 @@ approval record. Try `INV-2010` for an invoice held on a price mismatch or
 fresh in-memory world. The runner is deterministic and uses no model keys or
 payment integrations.
 
+`GET /api/sandbox/tools` lists the available sandbox tools, their input JSON
+schemas, and whether each reads data, writes to the simulated ledger, or
+requests approval. The endpoint is read-only. The invoice runner executes tools
+after validating their arguments and records the calls in order.
+
 ## Checks
 
 Run `uv run --locked pytest` from `backend/` and `npm run build` from

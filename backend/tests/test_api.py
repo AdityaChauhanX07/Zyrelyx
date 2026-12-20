@@ -37,3 +37,23 @@ async def test_sandbox_runs_same_invoice_from_a_fresh_seed_each_request() -> Non
     assert decision["payment"]["amount_paise"] == invoice["unit_price_paise"] * invoice["quantity"]
     assert decision["trace"][-1] == {"tool": "create_payment", "reference": invoice["id"]}
     assert missing.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_tool_catalog_describes_the_runner_tools() -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        catalog = await client.get("/api/sandbox/tools")
+        run = await client.post("/api/sandbox/payables", json={})
+
+    assert catalog.status_code == run.status_code == 200
+    specs = {tool["name"]: tool for tool in catalog.json()}
+    assert len(specs) == len(catalog.json()) == 9
+    assert all(call["tool"] in specs for call in run.json()["trace"])
+    assert specs["get_invoice"]["effect"] == "read"
+    assert specs["request_approval"]["effect"] == "approval_request"
+    payment = specs["create_payment"]
+    assert payment["effect"] == "ledger_write"
+    assert payment["input_schema"]["required"] == ["invoice_id"]
+    assert payment["input_schema"]["additionalProperties"] is False

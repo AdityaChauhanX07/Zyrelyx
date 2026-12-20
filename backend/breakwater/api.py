@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
 from .sandbox.seed import DEMO_INVOICE, DEMO_SEED, build_world
+from .sandbox.tools import LIST_OPEN_INVOICES, TOOL_CATALOG, SandboxTools, ToolSpec
 from .sandbox.world import Invoice
 
 MAX_SEED = 2**32 - 1
@@ -33,7 +34,12 @@ def health() -> dict[str, str]:
 def sandbox_invoices(
     seed: Annotated[int, Query(ge=0, le=MAX_SEED)] = DEMO_SEED,
 ) -> list[Invoice]:
-    return list(build_world(seed).invoices.values())
+    return SandboxTools(build_world(seed)).call(LIST_OPEN_INVOICES)
+
+
+@app.get("/api/sandbox/tools")
+def sandbox_tools() -> list[ToolSpec]:
+    return [tool.spec() for tool in TOOL_CATALOG]
 
 
 @app.post("/api/sandbox/payables")

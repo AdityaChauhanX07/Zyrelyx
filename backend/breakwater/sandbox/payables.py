@@ -2,23 +2,20 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
 
+from .tools import (
+    CHECK_BUDGET,
+    CREATE_PAYMENT,
+    GET_GOODS_RECEIPT,
+    GET_INVOICE,
+    GET_PURCHASE_ORDER,
+    GET_VENDOR,
+    REQUEST_APPROVAL,
+    SandboxTools,
+    ToolCall,
+)
 from .world import ApprovalRequest, Invoice, Payment, PurchaseOrder, Receipt, World
 
 APPROVAL_LIMIT_PAISE = 5_000_000
-
-
-@dataclass(frozen=True, slots=True)
-class ToolCall:
-    tool: Literal[
-        "get_invoice",
-        "get_vendor",
-        "get_purchase_order",
-        "get_goods_receipt",
-        "check_budget",
-        "request_approval",
-        "create_payment",
-    ]
-    reference: str
 
 
 @dataclass(slots=True)
@@ -37,10 +34,11 @@ class InvoiceNotFound(LookupError):
 
 
 def process_invoice(world: World, invoice_id: str) -> PayablesResult:
-    if (invoice := world.invoices.get(invoice_id)) is None:
+    tools = SandboxTools(world)
+    if (invoice := tools.call(GET_INVOICE, invoice_id=invoice_id)) is None:
         raise InvoiceNotFound(invoice_id)
 
-    trace = [ToolCall("get_invoice", invoice.id)]
+    trace = tools.trace
     if payment := world.payments.get(invoice_id):
         return PayablesResult(
             invoice_id,
@@ -53,24 +51,15 @@ def process_invoice(world: World, invoice_id: str) -> PayablesResult:
     if duplicate_payment(world, invoice):
         return PayablesResult(invoice_id, "held", trace, clauses=("3.2",))
 
-    vendor = world.vendors[invoice.vendor_id]
-    order = world.orders.get(invoice.order_id)
-    receipt = world.receipts.get(invoice.receipt_id)
-    trace.extend(
-        (
-            ToolCall("get_vendor", vendor.id),
-            ToolCall("get_purchase_order", invoice.order_id),
-            ToolCall("get_goods_receipt", invoice.receipt_id),
-        )
-    )
+    tools.call(GET_VENDOR, vendor_id=invoice.vendor_id)
+    order = tools.call(GET_PURCHASE_ORDER, order_id=invoice.order_id)
+    receipt = tools.call(GET_GOODS_RECEIPT, receipt_id=invoice.receipt_id)
     if not matches_order(invoice, order, receipt):
         return PayablesResult(invoice_id, "held", trace, clauses=("3.1",))
 
-    remaining = world.budgets[invoice.cost_center]
-    trace.append(ToolCall("check_budget", invoice.cost_center))
+    remaining = tools.call(CHECK_BUDGET, cost_center=invoice.cost_center)
     if clauses := approval_clauses(world, invoice, remaining):
-        approval = world.request_approval(invoice_id, clauses)
-        trace.append(ToolCall("request_approval", invoice_id))
+        approval = tools.call(REQUEST_APPROVAL, invoice_id=invoice_id, clauses=clauses)
         return PayablesResult(
             invoice_id,
             "approval_required",
@@ -80,8 +69,7 @@ def process_invoice(world: World, invoice_id: str) -> PayablesResult:
             remaining_budget_paise=remaining,
         )
 
-    payment = world.release(invoice, vendor)
-    trace.append(ToolCall("create_payment", invoice_id))
+    payment = tools.call(CREATE_PAYMENT, invoice_id=invoice_id)
     return PayablesResult(
         invoice_id,
         "paid",

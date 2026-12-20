@@ -2,9 +2,11 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+from pydantic import ValidationError
 
 from breakwater.sandbox.payables import process_invoice
 from breakwater.sandbox.seed import DEMO_INVOICE, DEMO_SEED, build_world
+from breakwater.sandbox.tools import CREATE_PAYMENT, LIST_OPEN_INVOICES, SandboxTools
 
 
 def test_seed_reproduces_an_isolated_world() -> None:
@@ -105,3 +107,26 @@ def test_rolling_limit_uses_inclusive_cutoff(days: int, status: str) -> None:
 
     assert second.status == status
     assert second.clauses == (("4.2",) if days == 7 else ())
+
+
+def test_payment_tool_rejects_caller_supplied_amount_before_writing() -> None:
+    world = build_world(DEMO_SEED)
+    tools = SandboxTools(world)
+    budgets = world.budgets.copy()
+
+    with pytest.raises(ValidationError, match="amount_paise"):
+        tools.call(CREATE_PAYMENT, invoice_id=DEMO_INVOICE, amount_paise=1)
+
+    assert not tools.trace
+    assert not world.payments
+    assert world.budgets == budgets
+
+
+def test_open_invoice_tool_excludes_paid_invoice() -> None:
+    world = build_world(DEMO_SEED)
+    process_invoice(world, DEMO_INVOICE)
+
+    queue = SandboxTools(world).call(LIST_OPEN_INVOICES)
+
+    assert len(queue) == 29
+    assert DEMO_INVOICE not in {invoice.id for invoice in queue}
