@@ -5,6 +5,7 @@ description = "Agent reliability testing for a synthetic payables workflow"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.121,<1",
+    "pydantic>=2,<3",
     "uvicorn>=0.38,<1",
 ]
 

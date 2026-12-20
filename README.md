@@ -28,6 +28,23 @@ Open the URL printed by Vite. The first screen checks whether it can reach the
 API. For a separately hosted frontend, set `VITE_API_URL` to the API origin at
 build time and `BREAKWATER_WEB_ORIGIN` to the frontend origin on the API server.
 
+## Process a sandbox invoice
+
+With the API running, list the seeded invoice queue and process its first invoice.
+
+~~~sh
+curl -fsS 'http://127.0.0.1:8008/api/sandbox/invoices?seed=4207'
+curl -fsS http://127.0.0.1:8008/api/sandbox/payables \
+  -H 'Content-Type: application/json' \
+  -d '{"seed": 4207, "invoice_id": "INV-2001"}'
+~~~
+
+The response contains the decision, ordered tool trace, and payment or pending
+approval record. Try `INV-2010` for an invoice held on a price mismatch or
+`INV-2013` for an invoice routed for budget approval. Each request creates a
+fresh in-memory world. The runner is deterministic and uses no model keys or
+payment integrations.
+
 ## Checks
 
 Run `uv run --locked pytest` from `backend/` and `npm run build` from
