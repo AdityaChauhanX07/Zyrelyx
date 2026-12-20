@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Literal
@@ -67,6 +69,16 @@ class Tool[Args: Arguments, Result]:
             self.name, self.description, self.effect, self.arguments.model_json_schema()
         )
 
+    def invoke(self, tools: SandboxTools, arguments: dict[str, object]) -> Result:
+        params = self.arguments.model_validate(arguments)
+        reference = getattr(params, self.reference_field) if self.reference_field else None
+        tools.trace.append(ToolCall(self.name, reference))
+        with tools.execution.span("tool", self.name, reference=reference) as span:
+            result = self.run(tools.world, params)
+            if result is None:
+                span.outcome = "missing"
+            return result
+
 
 class SandboxTools:
     def __init__(self, world: World, execution: ExecutionTrace | None = None) -> None:
@@ -77,14 +89,7 @@ class SandboxTools:
     def call[Args: Arguments, Result](
         self, tool: Tool[Args, Result], **arguments: object
     ) -> Result:
-        params = tool.arguments.model_validate(arguments)
-        reference = getattr(params, tool.reference_field) if tool.reference_field else None
-        self.trace.append(ToolCall(tool.name, reference))
-        with self.execution.span("tool", tool.name, reference=reference) as span:
-            result = tool.run(self.world, params)
-            if result is None:
-                span.outcome = "missing"
-            return result
+        return tool.invoke(self, arguments)
 
 
 def open_invoices(world: World, _: Arguments) -> list[Invoice]:

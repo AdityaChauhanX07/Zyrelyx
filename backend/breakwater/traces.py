@@ -9,7 +9,7 @@ from time import monotonic_ns
 from typing import Literal
 from uuid import UUID, uuid4
 
-SpanKind = Literal["tool", "model"]
+SpanKind = Literal["tool", "model", "gateway"]
 Outcome = Literal[
     "ok",
     "error",

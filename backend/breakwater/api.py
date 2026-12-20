@@ -10,7 +10,7 @@ from uuid import UUID
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .cassettes import CASSETTE_ID_PATTERN, Cassette, CassetteStore, InvalidCassette
 from .models import (
@@ -28,6 +28,13 @@ from .sandbox.agent import (
     InvalidInvoiceSelection,
     NoOpenInvoices,
     run_payables_agent,
+)
+from .sandbox.gateway import (
+    EXECUTION_TTL_SECONDS,
+    TOOLS_BY_NAME,
+    ExecutionCapacityReached,
+    SandboxExecutions,
+    call_tool,
 )
 from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
 from .sandbox.seed import DEMO_INVOICE, DEMO_SEED, build_world
@@ -70,6 +77,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
         app.state.model_gateway_token = gateway_token
         app.state.model_router = ModelRouter(client, providers)
+        app.state.sandbox_executions = SandboxExecutions()
         yield
 
 
@@ -118,6 +126,55 @@ def sandbox_invoices(
 @app.get("/api/sandbox/tools")
 def sandbox_tools() -> list[ToolSpec]:
     return [tool.spec() for tool in TOOL_CATALOG]
+
+
+def sandbox_executions(request: Request) -> SandboxExecutions:
+    executions: SandboxExecutions = request.app.state.sandbox_executions
+    return executions
+
+
+class OpenedExecution(BaseModel):
+    id: UUID
+    expires_in_seconds: int
+
+
+@app.post("/api/sandbox/executions", status_code=201)
+def open_sandbox_execution(
+    body: SandboxRequest,
+    executions: Annotated[SandboxExecutions, Depends(sandbox_executions)],
+) -> OpenedExecution:
+    try:
+        return OpenedExecution(
+            id=executions.create(body.seed), expires_in_seconds=EXECUTION_TTL_SECONDS
+        )
+    except ExecutionCapacityReached as exc:
+        raise HTTPException(status_code=429, detail="Sandbox execution capacity reached") from exc
+
+
+@app.post("/gw/tools/{tool_name}")
+def sandbox_tool(
+    tool_name: str,
+    arguments: dict[str, object],
+    execution: TracedExecution,
+    executions: Annotated[SandboxExecutions, Depends(sandbox_executions)],
+    sandbox_id: Annotated[UUID, Header(alias="X-BW-Execution")],
+) -> object:
+    if tool_name not in TOOLS_BY_NAME:
+        raise HTTPException(status_code=404, detail="Sandbox tool not found")
+    sandbox = executions.get(sandbox_id)
+    if sandbox is None:
+        raise HTTPException(status_code=404, detail="Sandbox execution expired or not found")
+
+    with execution.span("gateway", tool_name), sandbox.lock:
+        try:
+            return call_tool(SandboxTools(sandbox.world, execution), tool_name, arguments)
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=exc.errors(include_url=False, include_context=False, include_input=False),
+            ) from exc
+        except (KeyError, InvoiceNotFound) as exc:
+            raise HTTPException(status_code=404, detail="Sandbox record not found") from exc
 
 
 @app.post("/api/sandbox/payables")

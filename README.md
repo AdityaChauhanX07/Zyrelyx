@@ -50,6 +50,31 @@ schemas, and whether each reads data, writes to the simulated ledger, or
 requests approval. The endpoint is read-only. The invoice runner executes tools
 after validating their arguments and records the calls in order.
 
+### Call tools within one sandbox execution
+
+The HTTP tool gateway uses the same tool catalog. Open a seeded execution,
+then pass its ID in the `X-BW-Execution` header on each call.
+
+~~~sh
+sandbox_id=$(
+  curl -fsS http://127.0.0.1:8008/api/sandbox/executions \
+    -H 'Content-Type: application/json' -d '{"seed": 4207}' |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])'
+)
+curl -fsS http://127.0.0.1:8008/gw/tools/get_invoice \
+  -H "X-BW-Execution: ${sandbox_id}" \
+  -H 'Content-Type: application/json' -d '{"invoice_id": "INV-2001"}'
+~~~
+
+Use `/gw/tools/create_payment` with the same arguments to run the invoice
+checks and receive a payment, hold, or pending approval decision. Later calls
+with the same ID see the updated sandbox ledger. Each call returns a separate
+`X-Breakwater-Trace-Id` for its gateway and tool spans.
+
+Execution IDs give access to their synthetic sandbox. Keep them private.
+Executions expire after 15 minutes and are cleared when the API process
+restarts. Saved traces remain available from SQLite.
+
 ## Optional model gateway
 
 The direct payables endpoint uses no model service. For text completions or
