@@ -245,6 +245,19 @@ The default database is `backend/.breakwater/traces.sqlite3`. Set
 traces across deployments. Each request's spans are saved together before
 the API returns.
 
+## Payment rules
+
+The runner loads [Kestrel payment rules](backend/breakwater/policy/kestrel-payments.yaml)
+at startup. Clauses 4.1 through 4.3 govern the single-payment threshold,
+seven-day vendor total, and remaining cost-center budget. Rules compare
+integer paise and evaluate payment history in an inclusive time window.
+The trace lists the matched rule IDs and the resulting decision.
+
+Rules are local YAML. The schema and linter reject unsupported fields,
+bad clause links, conflicting identical predicates, and impossible numeric
+ranges. Run `uv run --locked pytest tests/test_payment_policy.py` from
+`backend/` to check rule validation and replay the approval golden cases.
+
 ## Checks
 
 Run `uv run --locked pytest` from `backend/` and `npm run build` from

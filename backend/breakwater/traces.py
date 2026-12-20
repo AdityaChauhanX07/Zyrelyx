@@ -9,7 +9,7 @@ from time import monotonic_ns
 from typing import Literal
 from uuid import UUID, uuid4
 
-SpanKind = Literal["tool", "model", "gateway", "fault", "scenario", "attempt"]
+SpanKind = Literal["tool", "model", "gateway", "fault", "scenario", "attempt", "policy"]
 Outcome = Literal[
     "ok",
     "error",
@@ -37,6 +37,8 @@ class Span:
     total_tokens: int | None = None
     monotonic_start_ns: int | None = None
     retry_after_seconds: int | None = None
+    policy_effect: str | None = None
+    rule_ids: list[str] | None = None
 
 
 @dataclass(slots=True)

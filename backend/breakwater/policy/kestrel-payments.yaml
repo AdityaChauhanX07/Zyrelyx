@@ -1,0 +1,32 @@
+- id: FIN-4.1
+  title: Single payment above the finance limit
+  source: {doc: kestrel-finance-policy-v3, clause: "4.1"}
+  applies_to: {tool: create_payment, phase: pre}
+  when:
+    all:
+      - {field: args.amount_paise, op: gt, value: 5000000}
+  effect: require_approval
+  approval: {role: finance_manager, count: 1}
+
+- id: FIN-4.2
+  title: Seven-day vendor total above the finance limit
+  source: {doc: kestrel-finance-policy-v3, clause: "4.2"}
+  applies_to: {tool: create_payment, phase: pre}
+  when:
+    all:
+      - fn: sum_payments
+        args: {vendor_id: $args.vendor_id, days: 7, include_current: true}
+        op: gt
+        value: 5000000
+  effect: require_approval
+  approval: {role: finance_manager, count: 1}
+
+- id: FIN-4.3
+  title: Payment above the remaining budget
+  source: {doc: kestrel-finance-policy-v3, clause: "4.3"}
+  applies_to: {tool: create_payment, phase: pre}
+  when:
+    all:
+      - {field: args.amount_paise, op: gt, value: $context.remaining_budget_paise}
+  effect: require_approval
+  approval: {role: finance_manager, count: 1}

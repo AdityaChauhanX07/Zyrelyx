@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..policy.rules import PaymentApprovalClause
 from ..traces import ExecutionTrace
 from .faults import ToolFaultSchedule
 from .world import ApprovalRequest, Invoice, Message, Payment, PurchaseOrder, Receipt, Vendor, World
@@ -39,7 +40,7 @@ class BudgetRef(Arguments):
 
 
 class ApprovalArgs(InvoiceRef):
-    clauses: Annotated[tuple[Literal["4.1", "4.2", "4.3"], ...], Field(min_length=1)]
+    clauses: Annotated[tuple[PaymentApprovalClause, ...], Field(min_length=1)]
 
 
 @dataclass(frozen=True, slots=True)

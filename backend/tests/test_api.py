@@ -79,6 +79,10 @@ async def test_api_reads_back_successful_and_failed_traces() -> None:
     assert recorded.headers["Cache-Control"] == "no-store"
     assert recorded.json()["id"] == trace_id
     spans = recorded.json()["spans"]
-    assert [span["name"] for span in spans] == [call["tool"] for call in paid.json()["trace"]]
-    assert all(span["kind"] == "tool" and span["duration_ms"] >= 0 for span in spans)
+    assert [span["name"] for span in spans if span["kind"] == "tool"] == [
+        call["tool"] for call in paid.json()["trace"]
+    ]
+    assert all(span["duration_ms"] >= 0 for span in spans)
+    (policy,) = (span for span in spans if span["kind"] == "policy")
+    assert policy["policy_effect"] == "allow" and policy["rule_ids"] == []
     assert failed.json()["spans"][0]["outcome"] == "missing"

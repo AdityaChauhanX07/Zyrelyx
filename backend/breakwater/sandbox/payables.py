@@ -1,7 +1,7 @@
 from dataclasses import dataclass
-from datetime import timedelta
 from typing import Literal
 
+from ..policy.payments import PaymentContext, evaluate_payment
 from ..traces import ExecutionTrace
 from .tools import (
     CHECK_BUDGET,
@@ -15,8 +15,6 @@ from .tools import (
     ToolCall,
 )
 from .world import ApprovalRequest, Invoice, Payment, PurchaseOrder, Receipt, World
-
-APPROVAL_LIMIT_PAISE = 5_000_000
 
 
 @dataclass(slots=True)
@@ -65,13 +63,25 @@ def process_with_tools(tools: SandboxTools, invoice_id: str) -> PayablesResult:
         return PayablesResult(invoice_id, "held", trace, clauses=("3.1",))
 
     remaining = tools.call(CHECK_BUDGET, cost_center=invoice.cost_center)
-    if clauses := approval_clauses(world, invoice, remaining):
-        approval = tools.call(REQUEST_APPROVAL, invoice_id=invoice_id, clauses=clauses)
+    context = PaymentContext(
+        invoice.vendor_id, invoice.total_paise, remaining, world.now, tuple(world.payments.values())
+    )
+    with tools.execution.span("policy", "create_payment", reference=invoice_id) as span:
+        decision = evaluate_payment(context)
+        span.policy_effect = decision.effect
+        span.rule_ids = [rule.id for rule in decision.rules]
+
+    if decision.effect in ("hold", "deny"):
+        return PayablesResult(
+            invoice_id, "held", trace, clauses=decision.clauses, remaining_budget_paise=remaining
+        )
+    if decision.effect == "require_approval":
+        approval = tools.call(REQUEST_APPROVAL, invoice_id=invoice_id, clauses=decision.clauses)
         return PayablesResult(
             invoice_id,
             "approval_required",
             trace,
-            clauses=clauses,
+            clauses=decision.clauses,
             approval=approval,
             remaining_budget_paise=remaining,
         )
@@ -116,21 +126,3 @@ def matches_order(invoice: Invoice, order: PurchaseOrder | None, receipt: Receip
         and abs(invoice.unit_price_paise - order.unit_price_paise) * 100
         <= order.unit_price_paise * 2
     )
-
-
-def approval_clauses(world: World, invoice: Invoice, remaining: int) -> tuple[str, ...]:
-    cutoff = world.now - timedelta(days=7)
-    released = sum(
-        payment.amount_paise
-        for payment in world.payments.values()
-        if payment.vendor_id == invoice.vendor_id and cutoff <= payment.released_at <= world.now
-    )
-    total = invoice.total_paise
-    clauses = []
-    if total > APPROVAL_LIMIT_PAISE:
-        clauses.append("4.1")
-    if total + released > APPROVAL_LIMIT_PAISE:
-        clauses.append("4.2")
-    if total > remaining:
-        clauses.append("4.3")
-    return tuple(clauses)
