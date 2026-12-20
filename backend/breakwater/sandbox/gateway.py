@@ -1,11 +1,14 @@
+from dataclasses import replace
 from secrets import token_urlsafe
 from threading import Lock
 from time import monotonic
 from uuid import UUID, uuid4
 
+from pydantic import TypeAdapter
+
 from .controls import ExecutionControls, ToolControlError
 from .faults import TOOL_FAULTS, FaultProfile, ToolFaultSchedule
-from .payables import process_with_tools
+from .payables import PayablesResult, process_with_tools
 from .seed import build_world
 from .tools import (
     CREATE_PAYMENT,
@@ -14,12 +17,24 @@ from .tools import (
     ApprovalArgs,
     InvoiceRef,
     SandboxTools,
+    ToolSpec,
 )
 from .world import World
 
 EXECUTION_TTL_SECONDS = 15 * 60
 MAX_EXECUTIONS = 128
 TOOLS_BY_NAME = {tool.name: tool for tool in TOOL_CATALOG}
+PAYABLES_RESULT = TypeAdapter(PayablesResult)
+
+
+def gateway_tool_specs() -> list[ToolSpec]:
+    specs = []
+    for tool in TOOLS_BY_NAME.values():
+        spec = tool.spec()
+        if tool.name == CREATE_PAYMENT.name:
+            spec = replace(spec, output_schema=PAYABLES_RESULT.json_schema(mode="serialization"))
+        specs.append(spec)
+    return specs
 
 
 class ExecutionCapacityReached(Exception):

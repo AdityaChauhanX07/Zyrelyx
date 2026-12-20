@@ -302,6 +302,20 @@ The default database is `backend/.breakwater/traces.sqlite3`. Set
 traces across deployments. Each request's spans are saved together before
 the API returns.
 
+## Inspect sandbox risks
+
+The risk map reads the sandbox tool schemas and Kestrel policy rules. It
+reports each tool's side effect, classified fields, and required controls.
+Field paths refer to the declared input or output schema. The map includes
+the workflow-only vendor reply and lists policies with no callable tool,
+such as the bank-change clause. It runs locally from the manifest without
+a provider key or an active execution.
+
+~~~sh
+curl -fsS http://127.0.0.1:8008/api/sandbox/risk-map
+curl -fsS 'http://127.0.0.1:8008/api/sandbox/tools?include_workflow=true'
+~~~
+
 ## Payment rules
 
 The runner loads all ten [Kestrel policy clauses](backend/breakwater/policy/kestrel-payments.yaml)

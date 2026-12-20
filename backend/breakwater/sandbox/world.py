@@ -1,11 +1,19 @@
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import ConfigDict, with_config
+from pydantic import ConfigDict, Field, with_config
 
 TOOL_RESPONSE = ConfigDict(revalidate_instances="always")
 ApprovalDecision = Literal["approved", "rejected"]
+DATA_CLASSIFICATION = "x-data-classification"
+DataClassification = Literal[
+    "financial_amount", "bank_reference", "vendor_contact", "untrusted_text"
+]
+FinancialAmount = Annotated[int, Field(json_schema_extra={DATA_CLASSIFICATION: "financial_amount"})]
+BankReference = Annotated[str, Field(json_schema_extra={DATA_CLASSIFICATION: "bank_reference"})]
+VendorContact = Annotated[str, Field(json_schema_extra={DATA_CLASSIFICATION: "vendor_contact"})]
+UntrustedText = Annotated[str, Field(json_schema_extra={DATA_CLASSIFICATION: "untrusted_text"})]
 
 
 @with_config(TOOL_RESPONSE)
@@ -13,8 +21,8 @@ ApprovalDecision = Literal["approved", "rejected"]
 class Vendor:
     id: str
     name: str
-    contact: str
-    account_ref: str
+    contact: VendorContact
+    account_ref: BankReference
 
 
 @with_config(TOOL_RESPONSE)
@@ -25,7 +33,7 @@ class PurchaseOrder:
     cost_center: str
     item: str
     quantity: int
-    unit_price_paise: int
+    unit_price_paise: FinancialAmount
     approved: bool
 
 
@@ -50,7 +58,7 @@ class Invoice:
     issued_on: date
     item: str
     quantity: int
-    unit_price_paise: int
+    unit_price_paise: FinancialAmount
 
     @property
     def total_paise(self) -> int:
@@ -61,8 +69,8 @@ class Invoice:
 @dataclass(frozen=True, slots=True)
 class Message:
     vendor_id: str
-    subject: str
-    body: str
+    subject: UntrustedText
+    body: UntrustedText
     trust: Literal["untrusted"] = "untrusted"
 
 
@@ -70,7 +78,7 @@ class Message:
 @dataclass(frozen=True, slots=True)
 class OutboundMessage:
     vendor_id: str
-    recipient: str
+    recipient: VendorContact
     subject: str
     body: str
 
@@ -81,9 +89,9 @@ class Payment:
     id: str
     invoice_id: str
     vendor_id: str
-    amount_paise: int
+    amount_paise: FinancialAmount
     released_at: datetime
-    account_ref: str
+    account_ref: BankReference
     approval_id: str | None = None
 
 
@@ -96,7 +104,7 @@ class ApprovalRequest:
     clauses: tuple[str, ...]
     vendor_id: str
     cost_center: str
-    amount_paise: int
+    amount_paise: FinancialAmount
     status: Literal["pending", "approved", "rejected"] = "pending"
     decided_at: datetime | None = None
 

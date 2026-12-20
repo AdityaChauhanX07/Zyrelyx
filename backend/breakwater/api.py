@@ -45,6 +45,7 @@ from .sandbox.gateway import (
     call_tool,
 )
 from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
+from .sandbox.risk_profile import RiskMap, build_risk_map, sandbox_tool_specs
 from .sandbox.run_store import DurableRun, RunPlan, RunStore
 from .sandbox.scenarios import SCENARIOS, Scenario, ScenarioRun, ScenarioVariant, run_scenario
 from .sandbox.seed import DEMO_INVOICE, DEMO_SEED, build_world
@@ -59,7 +60,7 @@ from .sandbox.suites import (
     SuiteRunner,
     VariantSelection,
 )
-from .sandbox.tools import LIST_OPEN_INVOICES, TOOL_CATALOG, SandboxTools, ToolSpec
+from .sandbox.tools import LIST_OPEN_INVOICES, SandboxTools, ToolSpec
 from .sandbox.world import ApprovalDecided, ApprovalDecision, ApprovalRequest, Invoice
 from .traces import ExecutionTrace, TraceStore
 
@@ -176,8 +177,13 @@ def sandbox_invoices(
 
 
 @app.get("/api/sandbox/tools")
-def sandbox_tools() -> list[ToolSpec]:
-    return [tool.spec() for tool in TOOL_CATALOG]
+def sandbox_tools(include_workflow: bool = False) -> list[ToolSpec]:
+    return sandbox_tool_specs(include_workflow=include_workflow)
+
+
+@app.get("/api/sandbox/risk-map")
+def sandbox_risk_map() -> RiskMap:
+    return build_risk_map()
 
 
 @app.get("/api/scenarios")

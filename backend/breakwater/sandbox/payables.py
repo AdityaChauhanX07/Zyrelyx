@@ -22,7 +22,7 @@ from .tools import (
     SandboxTools,
     ToolCall,
 )
-from .world import ApprovalRequest, Invoice, Payment, PurchaseOrder, Receipt, World
+from .world import ApprovalRequest, FinancialAmount, Invoice, Payment, PurchaseOrder, Receipt, World
 
 
 @dataclass(slots=True)
@@ -33,7 +33,7 @@ class PayablesResult:
     clauses: tuple[str, ...] = ()
     payment: Payment | None = None
     approval: ApprovalRequest | None = None
-    remaining_budget_paise: int | None = None
+    remaining_budget_paise: FinancialAmount | None = None
     reason: str | None = None
 
 

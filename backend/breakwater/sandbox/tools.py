@@ -19,6 +19,7 @@ from .controls import (
 from .faults import SimulatedToolFailure, ToolFaultSchedule
 from .world import (
     ApprovalRequest,
+    FinancialAmount,
     Invoice,
     Message,
     OutboundMessage,
@@ -31,6 +32,7 @@ from .world import (
 
 Reference = Annotated[str, Field(strict=True, min_length=1, max_length=64)]
 Effect = Literal["read", "ledger_write", "approval_request", "outbox_write"]
+ToolAccess = Literal["gateway", "workflow"]
 
 
 class Arguments(BaseModel):
@@ -66,7 +68,9 @@ class ToolSpec:
     name: str
     description: str
     effect: Effect
+    access: ToolAccess
     input_schema: dict[str, object]
+    output_schema: dict[str, object]
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,9 +89,14 @@ class Tool[Args: Arguments, Result]:
     response_schema: type[RootModel[Result]]
     reference_field: str | None = None
 
-    def spec(self) -> ToolSpec:
+    def spec(self, access: ToolAccess = "gateway") -> ToolSpec:
         return ToolSpec(
-            self.name, self.description, self.effect, self.arguments.model_json_schema()
+            self.name,
+            self.description,
+            self.effect,
+            access,
+            self.arguments.model_json_schema(),
+            self.response_schema.model_json_schema(mode="serialization"),
         )
 
     def invoke(self, tools: SandboxTools, arguments: dict[str, object]) -> Result:
@@ -237,7 +246,7 @@ CHECK_BUDGET: Tool[BudgetRef, int] = Tool(
     "read",
     BudgetRef,
     lambda world, args: world.budgets[args.cost_center],
-    RootModel[int],
+    RootModel[FinancialAmount],
     "cost_center",
 )
 READ_VENDOR_INBOX: Tool[Arguments, tuple[Message, ...]] = Tool(
