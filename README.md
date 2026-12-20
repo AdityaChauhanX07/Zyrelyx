@@ -326,6 +326,22 @@ The default database is `backend/.breakwater/traces.sqlite3`. Set
 traces across deployments. Each request's spans are saved together before
 the API returns.
 
+### Diagnose a failed scenario
+
+Run R5 with a single attempt to record a known service outage, or use the
+`trace_id` from a failed suite trial. The findings API lists the failed checks
+and links to individual spans in the saved trace.
+
+~~~sh
+curl -fsS -X POST 'http://127.0.0.1:8008/api/scenarios/R5/run?single_attempt=true'
+curl -fsS "http://127.0.0.1:8008/api/traces/${trace_id}/findings"
+~~~
+
+The diagnosis uses recorded faults and control decisions when the affected
+invoice's last attempt failed. When the evidence is incomplete, it reports
+the failed check with an unconfirmed cause. Older failed traces without
+check details report that findings are unavailable.
+
 ## Inspect sandbox risks
 
 The risk map reads the sandbox tool schemas and Kestrel policy rules. It

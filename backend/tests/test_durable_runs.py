@@ -181,3 +181,40 @@ def test_durable_suite_resumes_an_incomplete_checkpoint_without_a_successor(
     assert finished.completed_trials == finished.result.passed_trials == 2
     assert finished.result.results[0].trials[0].trace_id == trace[0]
     assert store.load_trace(trace[0]) is not None
+
+
+def test_findings_link_to_a_failed_trial_saved_in_postgres(
+    tmp_path: Path, isolated_dsn: str
+) -> None:
+    store = RunStore(isolated_dsn)
+    RunWorker(store).setup()
+    plan = RunPlan(
+        suite_id="quick",
+        scenarios=(SCENARIOS["R5"].model_copy(update={"max_attempts": 1}),),
+        variants=("baseline",),
+        trials=1,
+    )
+    run = store.enqueue(plan)
+
+    with api_process(isolated_dsn, tmp_path, "failed-trial") as (client, _):
+        deadline = monotonic() + 10
+        while monotonic() < deadline:
+            status = client.get(f"/api/runs/{run.id}").json()
+            if status["status"] in ("completed", "failed"):
+                break
+            sleep(0.05)
+
+        assert status["status"] == "completed" and status["result"]["failed_trials"] == 1
+        trial = status["result"]["results"][0]["trials"][0]
+        findings = client.get(f"/api/traces/{trial['trace_id']}/findings")
+        assert findings.status_code == 200 and findings.json()["status"] == "available"
+        attributed = next(
+            finding
+            for finding in findings.json()["findings"]
+            if finding["cause"] == "payment_service_unavailable"
+        )
+        fault = next(
+            link for link in attributed["evidence"] if link["name"] == "payment_unavailable"
+        )
+        evidence = client.get(fault["href"])
+        assert evidence.status_code == 200 and evidence.json()["http_status"] == 503

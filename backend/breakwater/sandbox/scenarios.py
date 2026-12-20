@@ -355,6 +355,18 @@ def run_scenario(
         passed = all(check.passed for check in checks)
         if not passed:
             span.outcome = "failed_check"
+            unfinished = {
+                f"disposition:{step.invoice_id}": step.invoice_id
+                for step, outcome in zip(scenario.steps, outcomes, strict=True)
+                if outcome.status in ("held", "suspended") and outcome.status != step.expected
+            }
+            for check in checks:
+                if not check.passed:
+                    with trace.span(
+                        "check", check.name, reference=unfinished.get(check.name)
+                    ) as failed:
+                        failed.outcome = "failed_check"
+                        failed.check_detail = check.detail
     return ScenarioRun(
         scenario.id, seed, variant, attempt_limit, trace.id, passed, outcomes, checks
     )

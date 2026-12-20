@@ -36,6 +36,7 @@ from .sandbox.agent import (
 from .sandbox.controls import ToolControlError
 from .sandbox.durable_runs import RunWorker
 from .sandbox.faults import FaultProfile, SimulatedToolFailure
+from .sandbox.findings import TraceFindings, diagnose_trace
 from .sandbox.gateway import (
     EXECUTION_TTL_SECONDS,
     TOOLS_BY_NAME,
@@ -63,7 +64,7 @@ from .sandbox.suites import (
 )
 from .sandbox.tools import LIST_OPEN_INVOICES, SandboxTools, ToolSpec
 from .sandbox.world import ApprovalDecided, ApprovalDecision, ApprovalRequest, Invoice
-from .traces import ExecutionTrace, TraceStore
+from .traces import ExecutionTrace, Span, TraceStore
 
 TRACE_HEADER = "X-Breakwater-Trace-Id"
 DEFAULT_TRACE_DB = Path(__file__).resolve().parents[1] / ".breakwater" / "traces.sqlite3"
@@ -411,8 +412,7 @@ def sandbox_payables(request: PayablesRequest, execution: TracedExecution) -> Pa
         raise HTTPException(status_code=404, detail="Invoice not found in this sandbox") from exc
 
 
-@app.get("/api/traces/{execution_id}")
-def get_trace(
+def saved_trace(
     execution_id: UUID,
     response: Response,
     store: Annotated[TraceStore, Depends(trace_store)],
@@ -428,6 +428,26 @@ def get_trace(
         raise HTTPException(status_code=404, detail="Execution trace not found")
     response.headers["Cache-Control"] = "no-store"
     return execution
+
+
+SavedTrace = Annotated[ExecutionTrace, Depends(saved_trace)]
+
+
+@app.get("/api/traces/{execution_id}")
+def get_trace(execution: SavedTrace) -> ExecutionTrace:
+    return execution
+
+
+@app.get("/api/traces/{execution_id}/findings")
+def trace_findings(execution: SavedTrace) -> TraceFindings:
+    return diagnose_trace(execution)
+
+
+@app.get("/api/traces/{execution_id}/spans/{position}")
+def trace_span(position: int, execution: SavedTrace) -> Span:
+    if not 0 <= position < len(execution.spans):
+        raise HTTPException(status_code=404, detail="Trace span not found")
+    return execution.spans[position]
 
 
 def require_model_router(
