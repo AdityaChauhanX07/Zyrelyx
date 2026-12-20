@@ -2,6 +2,7 @@ from threading import Lock
 from time import monotonic
 from uuid import UUID, uuid4
 
+from .controls import ExecutionControls
 from .faults import TOOL_FAULTS, FaultProfile, ToolFaultSchedule
 from .payables import process_with_tools
 from .seed import build_world
@@ -22,6 +23,7 @@ class SandboxExecution:
         self.world = world
         self.expires_at = expires_at
         self.lock = Lock()
+        self.controls = ExecutionControls()
         self.fault_profile = fault_profile
         self.tool_faults = (
             ToolFaultSchedule(fault_profile)

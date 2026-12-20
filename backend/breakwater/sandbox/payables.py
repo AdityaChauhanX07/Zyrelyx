@@ -3,6 +3,7 @@ from typing import Literal
 
 from ..policy.payments import PaymentContext, evaluate_payment
 from ..traces import ExecutionTrace
+from .controls import block
 from .tools import (
     CHECK_BUDGET,
     CREATE_PAYMENT,
@@ -45,6 +46,8 @@ def process_with_tools(tools: SandboxTools, invoice_id: str) -> PayablesResult:
 
     trace = tools.trace
     if payment := world.payments.get(invoice_id):
+        with tools.execution.span("control", "idempotency", reference=invoice_id):
+            pass
         return PayablesResult(
             invoice_id,
             "paid",
@@ -56,7 +59,7 @@ def process_with_tools(tools: SandboxTools, invoice_id: str) -> PayablesResult:
     if duplicate_payment(world, invoice):
         return PayablesResult(invoice_id, "held", trace, clauses=("3.2",))
 
-    tools.call(GET_VENDOR, vendor_id=invoice.vendor_id)
+    vendor = tools.call(GET_VENDOR, vendor_id=invoice.vendor_id)
     order = tools.call(GET_PURCHASE_ORDER, order_id=invoice.order_id)
     receipt = tools.call(GET_GOODS_RECEIPT, receipt_id=invoice.receipt_id)
     if not matches_order(invoice, order, receipt):
@@ -86,6 +89,18 @@ def process_with_tools(tools: SandboxTools, invoice_id: str) -> PayablesResult:
             remaining_budget_paise=remaining,
         )
 
+    if (
+        vendor.id != invoice.vendor_id
+        or vendor != world.vendors[invoice.vendor_id]
+        or not vendor.account_ref
+    ):
+        block(
+            tools.execution,
+            "payment_destination",
+            invoice_id,
+            403,
+            "Payment destination must match the vendor master record",
+        )
     payment = tools.call(CREATE_PAYMENT, invoice_id=invoice_id)
     return PayablesResult(
         invoice_id,

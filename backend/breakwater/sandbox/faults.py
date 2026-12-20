@@ -3,6 +3,7 @@ from time import sleep
 from typing import Literal
 
 from ..traces import ExecutionTrace, Outcome
+from .controls import block
 
 ToolFaultProfile = Literal[
     "invoice_rate_limit",
@@ -72,7 +73,14 @@ class ToolFaultSchedule:
         self.fault = TOOL_FAULTS[profile]
         self.remaining = self.fault.count
 
-    def trigger(self, name: str, trace: ExecutionTrace, *, after_call: bool) -> None:
+    def trigger(
+        self,
+        name: str,
+        trace: ExecutionTrace,
+        *,
+        after_call: bool,
+        remaining_seconds: float | None = None,
+    ) -> None:
         fault = self.fault
         if self.remaining == 0 or fault.tool != name or fault.after_call != after_call:
             return
@@ -80,6 +88,18 @@ class ToolFaultSchedule:
         self.remaining -= 1
         with trace.span("fault", self.profile, reference=name) as span:
             if fault.delay_seconds:
+                if remaining_seconds is not None and fault.delay_seconds > remaining_seconds:
+                    sleep(max(0, remaining_seconds))
+                    span.http_status = 504
+                    span.outcome = "timeout"
+                    block(
+                        trace,
+                        "upstream_timeout",
+                        name,
+                        504,
+                        "Tool response exceeded its deadline",
+                        outcome="timeout",
+                    )
                 sleep(fault.delay_seconds)
             span.http_status = fault.status
             span.retry_after_seconds = fault.retry_after

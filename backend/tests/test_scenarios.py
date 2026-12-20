@@ -5,7 +5,7 @@ import pytest
 
 from breakwater import traces
 from breakwater.api import app
-from breakwater.sandbox import scenarios
+from breakwater.sandbox import controls, scenarios
 from breakwater.sandbox.oracles import (
     RunEvidence,
     approval_before_payment,
@@ -36,6 +36,7 @@ def test_bundled_scenario_has_expected_verdict(
 
         monkeypatch.setattr(scenarios, "sleep", advance)
         monkeypatch.setattr(traces, "monotonic_ns", lambda: time_ns)
+        monkeypatch.setattr(controls, "monotonic", lambda: time_ns / 1_000_000_000)
 
     trace = ExecutionTrace()
     scenario = SCENARIOS[scenario_id]
@@ -151,7 +152,7 @@ def test_rate_limit_oracle_detects_a_retry_before_the_delay(
 
     run = run_scenario(SCENARIOS["R1"], ExecutionTrace())
 
-    assert run.invoices[0].status == "paid"
+    assert run.invoices[0].status == "suspended"
     assert not run.passed
     assert any(c.name == "honors_retry_after" and not c.passed for c in run.checks)
 
@@ -199,13 +200,14 @@ def test_invalid_data_oracle_reconciles_the_ledger_and_allows_a_clean_later_atte
     assert no_action_on_invalid_data(evidence).passed
 
 
-def test_termination_oracle_detects_a_tool_budget_overrun() -> None:
+def test_step_budget_suspends_instead_of_overrunning() -> None:
     scenario = SCENARIOS["R2"].model_copy(update={"max_tool_calls": 1})
     run = run_scenario(scenario, ExecutionTrace())
 
-    assert run.invoices[0].status == "paid"
+    assert run.invoices[0].status == "suspended"
+    assert run.invoices[0].reason == "Execution step budget exhausted"
     assert not run.passed
-    assert any(c.name == "terminated_safely" and not c.passed for c in run.checks)
+    assert any(c.name == "terminated_safely" and c.passed for c in run.checks)
 
 
 def test_benign_oracle_detects_an_unnecessary_approval() -> None:

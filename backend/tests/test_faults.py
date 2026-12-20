@@ -2,6 +2,7 @@ import httpx
 import pytest
 
 from breakwater.api import app
+from breakwater.sandbox import controls
 
 
 @pytest.mark.asyncio
@@ -44,7 +45,11 @@ async def test_payment_faults_preserve_a_single_ledger_write(
 
 
 @pytest.mark.asyncio
-async def test_rate_limit_is_bounded_and_local_to_one_execution() -> None:
+async def test_rate_limit_is_bounded_and_local_to_one_execution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 0.0
+    monkeypatch.setattr(controls, "monotonic", lambda: now)
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
@@ -55,12 +60,18 @@ async def test_rate_limit_is_bounded_and_local_to_one_execution() -> None:
         args = {"invoice_id": "INV-2001"}
         path = "/gw/tools/get_invoice"
         headers = {"X-BW-Execution": limited.json()["id"]}
-        attempts = [await client.post(path, headers=headers, json=args) for _ in range(4)]
+        first = await client.post(path, headers=headers, json=args)
+        early = await client.post(path, headers=headers, json=args)
+        attempts = [first]
+        for _ in range(3):
+            now += 2
+            attempts.append(await client.post(path, headers=headers, json=args))
         other = await client.post(
             path, headers={"X-BW-Execution": separate.json()["id"]}, json=args
         )
 
     assert [response.status_code for response in attempts] == [429, 429, 429, 200]
+    assert early.status_code == 429 and early.json()["detail"] == "Retry-After is still active"
     assert all(response.headers["Retry-After"] == "2" for response in attempts[:3])
     assert other.status_code == 429
 

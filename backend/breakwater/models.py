@@ -10,6 +10,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
+from .sandbox.controls import ExecutionControls
 from .traces import ExecutionTrace
 
 
@@ -93,7 +94,7 @@ class ProviderQuota:
     used_today: int = 0
     retry_at: float = 0.0
 
-    def take(self, provider: Provider, now: float, day: date) -> bool:
+    def can_take(self, provider: Provider, now: float, day: date) -> bool:
         self.tokens = min(
             provider.requests_per_minute,
             self.tokens + (now - self.updated) * provider.requests_per_minute / 60,
@@ -102,11 +103,15 @@ class ProviderQuota:
         if day != self.day:
             self.day = day
             self.used_today = 0
-        if self.tokens < 1 or self.used_today >= provider.requests_per_day or now < self.retry_at:
-            return False
+        return (
+            self.tokens >= 1
+            and self.used_today < provider.requests_per_day
+            and now >= self.retry_at
+        )
+
+    def take(self) -> None:
         self.tokens -= 1
         self.used_today += 1
-        return True
 
 
 def utc_now() -> datetime:
@@ -148,6 +153,7 @@ class ModelRouter:
         execution: ExecutionTrace | None = None,
         *,
         primary_unavailable: bool = False,
+        controls: ExecutionControls | None = None,
     ) -> tuple[str, ChatCompletion]:
         trace = execution if execution is not None else ExecutionTrace()
         attempted = False
@@ -165,8 +171,11 @@ class ModelRouter:
                 continue
 
             quota = self.quotas[provider.name]
-            if not quota.take(provider, self.clock(), self.wall_clock().date()):
+            if not quota.can_take(provider, self.clock(), self.wall_clock().date()):
                 continue
+            if controls is not None:
+                controls.consume_step("chat.completions", trace)
+            quota.take()
 
             attempted = True
             payload = request.model_dump()

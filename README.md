@@ -125,6 +125,21 @@ For the model profile, include `X-BW-Execution` on the authenticated
 `POST /gw/llm/v1/chat/completions` request. A live fallback requires a
 configured secondary provider.
 
+### Sandbox execution limits
+
+Each sandbox execution allows 96 combined tool calls and model provider
+attempts. Scenario runs use the limit declared by the scenario. Tool reads
+have a 500 ms deadline, and the gateway validates upstream response types.
+Four consecutive failures for the same tool and record suspend further
+attempts. Retrying before `Retry-After` expires returns 429 without consuming
+the next simulated response.
+
+Payment writes use the vendor master account and return the existing ledger
+entry when retried. Inbox messages carry an `untrusted` label. Outbound status
+replies must use the registered vendor contact, and protected identifiers are
+blocked before a reply reaches the sandbox outbox. Gateway control decisions
+appear alongside tool calls in saved traces.
+
 ## Run a scenario
 
 List the runnable cases and run one using its ID.

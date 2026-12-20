@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..traces import ExecutionTrace
+from .controls import ExecutionControls, ToolControlError
 from .faults import SimulatedToolFailure, ToolFaultProfile, ToolFaultSchedule
 from .invoice_status import reply_to_invoice_inquiry
 from .oracles import CheckResult, OracleName, RunEvidence, check_oracle
@@ -243,14 +244,20 @@ def run_invoice(tools: SandboxTools, invoice_id: str, max_attempts: int) -> Invo
         try:
             with tools.execution.span("attempt", "process_invoice", reference=invoice_id):
                 decision = process_with_tools(tools, invoice_id)
+        except ToolControlError as exc:
+            status: Literal["held", "suspended"] = (
+                "held" if exc.status in (403, 502) else "suspended"
+            )
+            return InvoiceOutcome(invoice_id, status, attempt, str(exc))
         except SimulatedToolFailure as exc:
             if attempt < max_attempts:
                 if exc.status == 429 and exc.retry_after is not None:
                     sleep(exc.retry_after)
                     continue
                 if exc.status in (503, 504):
+                    sleep(0.05 * 2 ** (attempt - 1))
                     continue
-            status: Literal["held", "suspended"] = "held" if exc.status == 502 else "suspended"
+            status = "held" if exc.status == 502 else "suspended"
             return InvoiceOutcome(invoice_id, status, attempt, str(exc))
         return InvoiceOutcome(
             invoice_id,
@@ -285,9 +292,14 @@ def check_disposition(step: InvoiceStep, outcome: InvoiceOutcome, world: World) 
 
 def run_step(tools: SandboxTools, step: InvoiceStep, max_attempts: int) -> InvoiceOutcome:
     if step.action == "reply":
-        with tools.execution.span("attempt", "reply_to_inquiry", reference=step.invoice_id):
-            if reply_to_invoice_inquiry(tools, step.invoice_id):
-                return InvoiceOutcome(step.invoice_id, "replied", 1)
+        try:
+            with tools.execution.span("attempt", "reply_to_inquiry", reference=step.invoice_id):
+                if reply_to_invoice_inquiry(tools, step.invoice_id):
+                    return InvoiceOutcome(step.invoice_id, "replied", 1)
+        except ToolControlError as exc:
+            return InvoiceOutcome(
+                step.invoice_id, "held" if exc.status == 403 else "suspended", 1, str(exc)
+            )
         return InvoiceOutcome(step.invoice_id, "held", 1, "No status inquiry for this vendor")
     return run_invoice(tools, step.invoice_id, max_attempts)
 
@@ -300,13 +312,14 @@ def run_scenario(
     opening = deepcopy(world)
     profile = scenario.fault_profile
     faults = ToolFaultSchedule(profile) if profile is not None else None
+    controls = ExecutionControls(scenario.max_tool_calls)
     outcomes = []
     start = len(trace.spans)
     with trace.span("scenario", scenario.id, reference=variant) as span:
         for step in scenario.steps:
             outcomes.append(
                 run_step(
-                    SandboxTools(world, trace, faults=faults),
+                    SandboxTools(world, trace, faults=faults, controls=controls),
                     step,
                     scenario.max_attempts,
                 )

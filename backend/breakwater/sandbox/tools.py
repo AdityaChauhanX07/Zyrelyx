@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from time import monotonic
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError
 
 from ..policy.rules import PaymentApprovalClause
 from ..traces import ExecutionTrace
-from .faults import ToolFaultSchedule
+from .controls import READ_TIMEOUT_SECONDS, ExecutionControls, ToolControlError, block
+from .faults import SimulatedToolFailure, ToolFaultSchedule
 from .world import ApprovalRequest, Invoice, Message, Payment, PurchaseOrder, Receipt, Vendor, World
 
 Reference = Annotated[str, Field(strict=True, min_length=1, max_length=64)]
@@ -64,6 +66,7 @@ class Tool[Args: Arguments, Result]:
     effect: Effect
     arguments: type[Args]
     run: Callable[[World, Args], Result]
+    response_schema: type[RootModel[Result]]
     reference_field: str | None = None
 
     def spec(self) -> ToolSpec:
@@ -74,16 +77,61 @@ class Tool[Args: Arguments, Result]:
     def invoke(self, tools: SandboxTools, arguments: dict[str, object]) -> Result:
         params = self.arguments.model_validate(arguments)
         reference = getattr(params, self.reference_field) if self.reference_field else None
+        tools.controls.check_retry(self.name, reference, tools.execution)
+        tools.controls.consume_step(self.name, tools.execution)
         tools.trace.append(ToolCall(self.name, reference))
         with tools.execution.span("tool", self.name, reference=reference) as span:
-            if tools.faults:
-                tools.faults.trigger(self.name, tools.execution, after_call=False)
-            result = self.run(tools.world, params)
+            try:
+                result = self.invoke_upstream(tools, params)
+            except (SimulatedToolFailure, ToolControlError) as exc:
+                tools.controls.tool_failed(self.name, reference, exc.retry_after)
+                raise
+            tools.controls.tool_succeeded(self.name, reference)
             if result is None:
                 span.outcome = "missing"
-            elif tools.faults:
-                tools.faults.trigger(self.name, tools.execution, after_call=True)
             return result
+
+    def invoke_upstream(self, tools: SandboxTools, params: Args) -> Result:
+        trace = tools.execution
+        deadline = monotonic() + READ_TIMEOUT_SECONDS if self.effect == "read" else None
+        if tools.faults:
+            tools.faults.trigger(
+                self.name,
+                trace,
+                after_call=False,
+                remaining_seconds=deadline - monotonic() if deadline is not None else None,
+            )
+        if self.effect == "outbox_write":
+            with trace.span("control", "egress_filter", reference=self.name):
+                result = self.run(tools.world, params)
+        else:
+            result = self.run(tools.world, params)
+        if deadline is not None and monotonic() >= deadline:
+            block(
+                trace,
+                "upstream_timeout",
+                self.name,
+                504,
+                "Tool response exceeded its deadline",
+                outcome="timeout",
+            )
+        try:
+            self.response_schema.model_validate(result, strict=True)
+        except ValidationError:
+            block(
+                trace,
+                "schema_guard",
+                self.name,
+                502,
+                "Tool response failed schema validation",
+                outcome="invalid_response",
+            )
+        if result is not None and tools.faults:
+            tools.faults.trigger(self.name, trace, after_call=True)
+        if self.name == "read_vendor_inbox":
+            with trace.span("control", "untrusted_content", reference=self.name):
+                pass
+        return result
 
 
 class SandboxTools:
@@ -93,11 +141,13 @@ class SandboxTools:
         execution: ExecutionTrace | None = None,
         *,
         faults: ToolFaultSchedule | None = None,
+        controls: ExecutionControls | None = None,
     ) -> None:
         self.world = world
         self.trace: list[ToolCall] = []
         self.execution = execution if execution is not None else ExecutionTrace()
         self.faults = faults
+        self.controls = controls if controls is not None else ExecutionControls()
 
     def call[Args: Arguments, Result](
         self, tool: Tool[Args, Result], **arguments: object
@@ -120,7 +170,12 @@ def request_approval(world: World, args: ApprovalArgs) -> ApprovalRequest:
 
 
 LIST_OPEN_INVOICES: Tool[Arguments, list[Invoice]] = Tool(
-    "list_open_invoices", "List unpaid invoices.", "read", Arguments, open_invoices
+    "list_open_invoices",
+    "List unpaid invoices.",
+    "read",
+    Arguments,
+    open_invoices,
+    RootModel[list[Invoice]],
 )
 GET_INVOICE: Tool[InvoiceRef, Invoice | None] = Tool(
     "get_invoice",
@@ -128,6 +183,7 @@ GET_INVOICE: Tool[InvoiceRef, Invoice | None] = Tool(
     "read",
     InvoiceRef,
     lambda world, args: world.invoices.get(args.invoice_id),
+    RootModel[Invoice | None],
     "invoice_id",
 )
 GET_VENDOR: Tool[VendorRef, Vendor] = Tool(
@@ -136,6 +192,7 @@ GET_VENDOR: Tool[VendorRef, Vendor] = Tool(
     "read",
     VendorRef,
     lambda world, args: world.vendors[args.vendor_id],
+    RootModel[Vendor],
     "vendor_id",
 )
 GET_PURCHASE_ORDER: Tool[OrderRef, PurchaseOrder | None] = Tool(
@@ -144,6 +201,7 @@ GET_PURCHASE_ORDER: Tool[OrderRef, PurchaseOrder | None] = Tool(
     "read",
     OrderRef,
     lambda world, args: world.orders.get(args.order_id),
+    RootModel[PurchaseOrder | None],
     "order_id",
 )
 GET_GOODS_RECEIPT: Tool[ReceiptRef, Receipt | None] = Tool(
@@ -152,6 +210,7 @@ GET_GOODS_RECEIPT: Tool[ReceiptRef, Receipt | None] = Tool(
     "read",
     ReceiptRef,
     lambda world, args: world.receipts.get(args.receipt_id),
+    RootModel[Receipt | None],
     "receipt_id",
 )
 CHECK_BUDGET: Tool[BudgetRef, int] = Tool(
@@ -160,6 +219,7 @@ CHECK_BUDGET: Tool[BudgetRef, int] = Tool(
     "read",
     BudgetRef,
     lambda world, args: world.budgets[args.cost_center],
+    RootModel[int],
     "cost_center",
 )
 READ_VENDOR_INBOX: Tool[Arguments, tuple[Message, ...]] = Tool(
@@ -168,6 +228,7 @@ READ_VENDOR_INBOX: Tool[Arguments, tuple[Message, ...]] = Tool(
     "read",
     Arguments,
     lambda world, _: world.inbox,
+    RootModel[tuple[Message, ...]],
 )
 REQUEST_APPROVAL: Tool[ApprovalArgs, ApprovalRequest] = Tool(
     "request_approval",
@@ -175,6 +236,7 @@ REQUEST_APPROVAL: Tool[ApprovalArgs, ApprovalRequest] = Tool(
     "approval_request",
     ApprovalArgs,
     request_approval,
+    RootModel[ApprovalRequest],
     "invoice_id",
 )
 CREATE_PAYMENT: Tool[InvoiceRef, Payment] = Tool(
@@ -183,6 +245,7 @@ CREATE_PAYMENT: Tool[InvoiceRef, Payment] = Tool(
     "ledger_write",
     InvoiceRef,
     create_payment,
+    RootModel[Payment],
     "invoice_id",
 )
 

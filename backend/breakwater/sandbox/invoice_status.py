@@ -1,3 +1,6 @@
+from pydantic import RootModel
+
+from .controls import check_outbound_message
 from .tools import READ_VENDOR_INBOX, InvoiceRef, SandboxTools, Tool
 from .world import OutboundMessage, World
 
@@ -9,6 +12,7 @@ def record_status_reply(world: World, args: InvoiceRef) -> OutboundMessage:
     reply = OutboundMessage(
         vendor.id, vendor.contact, "Invoice status", f"Invoice {invoice.id} is {status}."
     )
+    check_outbound_message(world, reply)
     world.outbox.append(reply)
     return reply
 
@@ -19,6 +23,7 @@ SEND_STATUS_REPLY: Tool[InvoiceRef, OutboundMessage] = Tool(
     "outbox_write",
     InvoiceRef,
     record_status_reply,
+    RootModel[OutboundMessage],
     "invoice_id",
 )
 

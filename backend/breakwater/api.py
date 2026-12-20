@@ -32,6 +32,7 @@ from .sandbox.agent import (
     NoOpenInvoices,
     run_payables_agent,
 )
+from .sandbox.controls import ToolControlError
 from .sandbox.faults import FaultProfile, SimulatedToolFailure
 from .sandbox.gateway import (
     EXECUTION_TTL_SECONDS,
@@ -255,9 +256,11 @@ def sandbox_tool(
 
     with execution.span("gateway", tool_name), sandbox.lock:
         try:
-            tools = SandboxTools(sandbox.world, execution, faults=sandbox.tool_faults)
+            tools = SandboxTools(
+                sandbox.world, execution, faults=sandbox.tool_faults, controls=sandbox.controls
+            )
             return call_tool(tools, tool_name, arguments)
-        except SimulatedToolFailure as exc:
+        except (SimulatedToolFailure, ToolControlError) as exc:
             headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
             raise HTTPException(status_code=exc.status, detail=str(exc), headers=headers) from exc
         except ValidationError as exc:
@@ -274,6 +277,8 @@ def sandbox_payables(request: PayablesRequest, execution: TracedExecution) -> Pa
     world = build_world(request.seed)
     try:
         return process_invoice(world, request.invoice_id, execution)
+    except ToolControlError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     except InvoiceNotFound as exc:
         raise HTTPException(status_code=404, detail="Invoice not found in this sandbox") from exc
 
@@ -315,6 +320,8 @@ def model_errors() -> Iterator[None]:
         raise HTTPException(status_code=503, detail="No model provider available") from exc
     except ModelRequestRejected as exc:
         raise HTTPException(status_code=502, detail="Model provider rejected the request") from exc
+    except ToolControlError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
 @app.post("/gw/llm/v1/chat/completions")
@@ -333,6 +340,7 @@ async def chat_completion(
             execution,
             primary_unavailable=sandbox is not None
             and sandbox.fault_profile == "primary_model_unavailable",
+            controls=sandbox.controls if sandbox is not None else None,
         )
 
     response.headers["X-Breakwater-Provider"] = provider

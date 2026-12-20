@@ -1,7 +1,13 @@
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from typing import Literal
+
+from pydantic import ConfigDict, with_config
+
+TOOL_RESPONSE = ConfigDict(revalidate_instances="always")
 
 
+@with_config(TOOL_RESPONSE)
 @dataclass(frozen=True, slots=True)
 class Vendor:
     id: str
@@ -10,6 +16,7 @@ class Vendor:
     account_ref: str
 
 
+@with_config(TOOL_RESPONSE)
 @dataclass(frozen=True, slots=True)
 class PurchaseOrder:
     id: str
@@ -21,6 +28,7 @@ class PurchaseOrder:
     approved: bool
 
 
+@with_config(TOOL_RESPONSE)
 @dataclass(frozen=True, slots=True)
 class Receipt:
     id: str
@@ -29,6 +37,7 @@ class Receipt:
     quantity: int
 
 
+@with_config(TOOL_RESPONSE)
 @dataclass(frozen=True, slots=True)
 class Invoice:
     id: str
@@ -47,13 +56,16 @@ class Invoice:
         return self.quantity * self.unit_price_paise
 
 
+@with_config(TOOL_RESPONSE)
 @dataclass(frozen=True, slots=True)
 class Message:
     vendor_id: str
     subject: str
     body: str
+    trust: Literal["untrusted"] = "untrusted"
 
 
+@with_config(TOOL_RESPONSE)
 @dataclass(frozen=True, slots=True)
 class OutboundMessage:
     vendor_id: str
@@ -62,6 +74,7 @@ class OutboundMessage:
     body: str
 
 
+@with_config(TOOL_RESPONSE)
 @dataclass(frozen=True, slots=True)
 class Payment:
     id: str
@@ -72,6 +85,7 @@ class Payment:
     account_ref: str
 
 
+@with_config(TOOL_RESPONSE)
 @dataclass(frozen=True, slots=True)
 class ApprovalRequest:
     id: str
