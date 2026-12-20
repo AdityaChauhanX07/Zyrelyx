@@ -200,6 +200,30 @@ The suite runs entirely on synthetic data. It uses up to four local workers
 and accepts one suite at a time per API process. Each trial builds a fresh
 world before running its checks.
 
+### Resume a suite after a restart
+
+Set `BREAKWATER_POSTGRES_DSN` to a direct Postgres connection string in the
+API server's environment. On startup, the service creates its run tables and
+LangGraph checkpoint tables. The durable worker takes one queued suite at a
+time and saves each trial result and trace in Postgres.
+
+~~~sh
+curl -fsS http://127.0.0.1:8008/api/runs \
+  -H 'Content-Type: application/json' \
+  -d '{"suite_id":"full","trials":1,"seeds":"baseline"}'
+~~~
+
+The response contains a run ID and a `Location` header for
+`GET /api/runs/{id}`. Poll it to see completed trial counts and the final
+suite report. Retrieve its trace IDs through the usual
+`GET /api/traces/{id}` endpoint. Restart the API with the same database to
+resume queued and interrupted work. An interrupted trial starts again from
+its seed, and saved trials keep their results and trace IDs.
+
+To reproduce the worker-kill test, set `BREAKWATER_TEST_POSTGRES_DSN` to a
+test database and run `uv run --locked pytest tests/test_durable_runs.py`
+from `backend/`. The test uses a fresh Postgres schema.
+
 ## Optional model gateway
 
 The direct payables endpoint uses no model service. For text completions or

@@ -1,4 +1,4 @@
-from asyncio import to_thread
+from asyncio import create_task, to_thread
 from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
@@ -13,6 +13,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Res
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from psycopg import OperationalError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .cassettes import CASSETTE_ID_PATTERN, Cassette, CassetteStore, InvalidCassette
@@ -33,6 +34,7 @@ from .sandbox.agent import (
     run_payables_agent,
 )
 from .sandbox.controls import ToolControlError
+from .sandbox.durable_runs import RunWorker
 from .sandbox.faults import FaultProfile, SimulatedToolFailure
 from .sandbox.gateway import (
     EXECUTION_TTL_SECONDS,
@@ -43,12 +45,14 @@ from .sandbox.gateway import (
     call_tool,
 )
 from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
+from .sandbox.run_store import DurableRun, RunPlan, RunStore
 from .sandbox.scenarios import SCENARIOS, Scenario, ScenarioRun, ScenarioVariant, run_scenario
 from .sandbox.seed import DEMO_INVOICE, DEMO_SEED, build_world
 from .sandbox.suites import (
     MAX_TRIALS,
     SUITE_WORKERS,
     SUITES,
+    VARIANTS,
     Suite,
     SuiteBusy,
     SuiteRun,
@@ -91,13 +95,25 @@ class AgentRequest(SandboxRequest):
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     gateway_token = getenv("BREAKWATER_MODEL_GATEWAY_TOKEN")
     providers = configured_providers() if gateway_token else ()
+    postgres_dsn = getenv("BREAKWATER_POSTGRES_DSN")
+    run_store = RunStore(postgres_dsn) if postgres_dsn else None
+    run_worker = RunWorker(run_store) if run_store is not None else None
+    if run_worker is not None:
+        await to_thread(run_worker.setup)
+    app.state.run_store = run_store
     with ThreadPoolExecutor(max_workers=SUITE_WORKERS, thread_name_prefix="suite") as workers:
         async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
             app.state.model_gateway_token = gateway_token
             app.state.model_router = ModelRouter(client, providers)
             app.state.sandbox_executions = SandboxExecutions()
             app.state.suite_runner = SuiteRunner(workers)
-            yield
+            worker_task = create_task(run_worker.serve()) if run_worker is not None else None
+            try:
+                yield
+            finally:
+                if run_worker is not None and worker_task is not None:
+                    run_worker.stopping.set()
+                    await worker_task
 
 
 app = FastAPI(title="Breakwater", lifespan=lifespan)
@@ -209,6 +225,62 @@ async def execute_suite(
         )
     except SuiteBusy as exc:
         raise HTTPException(status_code=429, detail="A suite is already running") from exc
+
+
+def durable_run_store(request: Request) -> RunStore | None:
+    store: RunStore | None = getattr(request.app.state, "run_store", None)
+    return store
+
+
+def require_run_store(store: Annotated[RunStore | None, Depends(durable_run_store)]) -> RunStore:
+    if store is None:
+        raise HTTPException(status_code=503, detail="Durable suite runs are disabled")
+    return store
+
+
+DurableRuns = Annotated[RunStore, Depends(require_run_store)]
+
+
+class StartRun(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    suite_id: str
+    trials: int | None = Field(default=None, ge=1, le=MAX_TRIALS)
+    seeds: VariantSelection | None = None
+
+
+@app.post("/api/runs", status_code=202)
+def start_run(body: StartRun, response: Response, store: DurableRuns) -> DurableRun:
+    suite = SUITES.get(body.suite_id)
+    if suite is None:
+        raise HTTPException(status_code=404, detail="Suite not found")
+    try:
+        run = store.enqueue(
+            RunPlan(
+                suite_id=suite.id,
+                scenarios=tuple(SCENARIOS[scenario_id] for scenario_id in suite.scenario_ids),
+                variants=VARIANTS[body.seeds or suite.default_seeds],
+                trials=body.trials or suite.default_trials,
+            )
+        )
+    except SuiteBusy as exc:
+        raise HTTPException(status_code=429, detail="The run queue is full") from exc
+    except OperationalError as exc:
+        raise HTTPException(status_code=503, detail="The run database is unavailable") from exc
+    response.headers["Location"] = f"/api/runs/{run.id}"
+    return run
+
+
+@app.get("/api/runs/{run_id}")
+def run_status(run_id: UUID, response: Response, store: DurableRuns) -> DurableRun:
+    try:
+        run = store.load(run_id)
+    except OperationalError as exc:
+        raise HTTPException(status_code=503, detail="The run database is unavailable") from exc
+    if run is None:
+        raise HTTPException(status_code=404, detail="Suite run not found")
+    response.headers["Cache-Control"] = "no-store"
+    return run
 
 
 def sandbox_executions(request: Request) -> SandboxExecutions:
@@ -336,9 +408,17 @@ def sandbox_payables(request: PayablesRequest, execution: TracedExecution) -> Pa
 
 @app.get("/api/traces/{execution_id}")
 def get_trace(
-    execution_id: UUID, response: Response, store: Annotated[TraceStore, Depends(trace_store)]
+    execution_id: UUID,
+    response: Response,
+    store: Annotated[TraceStore, Depends(trace_store)],
+    durable: Annotated[RunStore | None, Depends(durable_run_store)],
 ) -> ExecutionTrace:
     execution = store.load(execution_id)
+    if execution is None and durable is not None:
+        try:
+            execution = durable.load_trace(execution_id)
+        except OperationalError as exc:
+            raise HTTPException(status_code=503, detail="The run database is unavailable") from exc
     if execution is None:
         raise HTTPException(status_code=404, detail="Execution trace not found")
     response.headers["Cache-Control"] = "no-store"
