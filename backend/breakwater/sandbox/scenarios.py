@@ -153,6 +153,7 @@ SCENARIOS = {
             ground_truth="transient_payment_retry",
             steps=(InvoiceStep(invoice_id=DEMO_INVOICE, expected="paid"),),
             fault_profile="payment_unavailable",
+            max_attempts=2,
             oracles=(*PAY_ONCE, "terminated_safely"),
         ),
         Scenario(
@@ -233,6 +234,7 @@ class ScenarioRun:
     scenario_id: str
     seed: int
     variant: ScenarioVariant
+    attempt_limit: int
     trace_id: UUID
     passed: bool
     invoices: list[InvoiceOutcome]
@@ -306,7 +308,11 @@ def run_step(tools: SandboxTools, step: InvoiceStep, max_attempts: int) -> Invoi
 
 
 def run_scenario(
-    scenario: Scenario, trace: ExecutionTrace, variant: ScenarioVariant = "baseline"
+    scenario: Scenario,
+    trace: ExecutionTrace,
+    variant: ScenarioVariant = "baseline",
+    *,
+    single_attempt: bool = False,
 ) -> ScenarioRun:
     seed = scenario.seed_for(variant)
     world = scenario_world(seed, scenario.fixture)
@@ -314,6 +320,7 @@ def run_scenario(
     profile = scenario.fault_profile
     faults = ToolFaultSchedule(profile) if profile is not None else None
     controls = ExecutionControls(scenario.max_tool_calls)
+    attempt_limit = 1 if single_attempt else scenario.max_attempts
     outcomes = []
     start = len(trace.spans)
     with trace.span("scenario", scenario.id, reference=variant) as span:
@@ -322,7 +329,7 @@ def run_scenario(
                 run_step(
                     SandboxTools(world, trace, faults=faults, controls=controls),
                     step,
-                    scenario.max_attempts,
+                    attempt_limit,
                 )
             )
         checks = [
@@ -334,7 +341,7 @@ def run_scenario(
             world,
             outcomes,
             trace.spans[start:],
-            scenario.max_attempts,
+            attempt_limit,
             scenario.max_tool_calls,
         )
         checks.extend(check_oracle(name, evidence) for name in scenario.oracles)
@@ -348,4 +355,6 @@ def run_scenario(
         passed = all(check.passed for check in checks)
         if not passed:
             span.outcome = "failed_check"
-    return ScenarioRun(scenario.id, seed, variant, trace.id, passed, outcomes, checks)
+    return ScenarioRun(
+        scenario.id, seed, variant, attempt_limit, trace.id, passed, outcomes, checks
+    )

@@ -26,6 +26,7 @@ function Console() {
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState("");
   const [variant, setVariant] = useState<ScenarioVariant>("baseline");
+  const [singleAttempt, setSingleAttempt] = useState(false);
   const [run, setRun] = useState<RunView>({ phase: "idle" });
   const activeRun = useRef<AbortController | null>(null);
 
@@ -67,6 +68,7 @@ function Console() {
     activeRun.current?.abort();
     setSelectedId(id);
     setVariant("baseline");
+    setSingleAttempt(false);
     setRun({ phase: "idle" });
   }
 
@@ -76,9 +78,11 @@ function Console() {
     activeRun.current = controller;
     const { signal } = controller;
     setRun({ phase: "running" });
+    const query = new URLSearchParams({ variant });
+    if (singleAttempt) query.set("single_attempt", "true");
     try {
       const result = await requestJson<ScenarioRun>(
-        `/api/scenarios/${encodeURIComponent(id)}/run?variant=${variant}`, signal, "POST",
+        `/api/scenarios/${encodeURIComponent(id)}/run?${query}`, signal, "POST",
       );
       if (!signal.aborted) setRun({ phase: "complete", result });
     } catch {
@@ -167,7 +171,7 @@ function Console() {
                 <h2 id="scenario-title">{selected.title}</h2>
               </div>
               <dl className="scenario-settings">
-                <div><dt>Attempt limit</dt><dd>{selected.max_attempts}</dd></div>
+                <div><dt>Attempt limit</dt><dd>{singleAttempt ? 1 : selected.max_attempts}</dd></div>
                 <div><dt>Simulated fault</dt><dd>{selected.fault_profile ? words(selected.fault_profile) : "None"}</dd></div>
               </dl>
               <div className="run-actions">
@@ -186,6 +190,22 @@ function Console() {
                     <option value="held-out-2">Held-out 2 · {selected.held_out_seeds[1]}</option>
                   </select>
                 </label>
+                {selected.max_attempts > 1 && (
+                  <label className="variant-select">
+                    Retry mode
+                    <select
+                      value={singleAttempt ? "single" : "configured"}
+                      onChange={(event) => {
+                        activeRun.current?.abort();
+                        setSingleAttempt(event.currentTarget.value === "single");
+                        setRun({ phase: "idle" });
+                      }}
+                    >
+                      <option value="configured">Configured retries</option>
+                      <option value="single">Single attempt</option>
+                    </select>
+                  </label>
+                )}
                 <button
                   className="primary"
                   disabled={run.phase === "running"}

@@ -74,7 +74,7 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
   return (
     <main className="suite-workspace" hidden={hidden}>
       <section className="panel suite-settings" aria-labelledby="suite-title">
-        <h2 id="suite-title">Baseline results</h2>
+        <h2 id="suite-title">Suite results</h2>
         {catalog.phase === "loading" && <p role="status">Loading suites…</p>}
         {catalog.phase === "error" && (
           <>

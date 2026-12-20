@@ -171,12 +171,15 @@ def scenarios() -> list[Scenario]:
 
 @app.post("/api/scenarios/{scenario_id}/run")
 def execute_scenario(
-    scenario_id: str, execution: TracedExecution, variant: ScenarioVariant = "baseline"
+    scenario_id: str,
+    execution: TracedExecution,
+    variant: ScenarioVariant = "baseline",
+    single_attempt: bool = False,
 ) -> ScenarioRun:
     scenario = SCENARIOS.get(scenario_id)
     if scenario is None:
         raise HTTPException(status_code=404, detail="Scenario not found")
-    return run_scenario(scenario, execution, variant)
+    return run_scenario(scenario, execution, variant, single_attempt=single_attempt)
 
 
 @app.get("/api/suites")

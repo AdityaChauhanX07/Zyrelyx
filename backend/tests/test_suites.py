@@ -40,7 +40,7 @@ async def test_suite_keeps_trial_results_distinct_and_retrievable() -> None:
 
     assert [item["id"] for item in catalog.json()] == ["quick", "full"]
     assert invalid.status_code == 422 and unknown.status_code == 404
-    assert (run["passed_trials"], run["failed_trials"]) == (28, 4)
+    assert (run["passed_trials"], run["failed_trials"]) == (32, 0)
     assert len({trace.json()["id"] for trace in stored_traces}) == len(stored_traces) == 32
     assert all(trace.status_code == 200 for trace in stored_traces)
     assert [(case["scenario_id"], case["variant"]) for case in run["results"]] == [
@@ -48,9 +48,12 @@ async def test_suite_keeps_trial_results_distinct_and_retrievable() -> None:
         for scenario in SUITES["quick"].scenario_ids
         for variant in ("held-out-1", "held-out-2")
     ]
+    assert all(case["status"] == "passed" for case in run["results"])
     assert all(
-        case["status"] == ("failed" if case["scenario_id"] == "R5" else "passed")
+        trial["invoices"][0]["attempts"] == 2
         for case in run["results"]
+        if case["scenario_id"] == "R5"
+        for trial in case["trials"]
     )
 
 

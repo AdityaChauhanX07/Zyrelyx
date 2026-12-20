@@ -46,17 +46,14 @@ def test_bundled_scenario_has_expected_verdict(
     assert run.seed == scenario.seed_for(variant)
     assert run.variant == variant
     assert trace.spans[0].reference == variant
-    assert run.passed == (scenario_id != "R5")
+    assert run.passed
     assert next((check.passed for check in run.checks if check.name == "fault_triggered"), True)
-    if scenario_id == "R2":
+    if scenario_id in ("R2", "R5"):
         assert run.invoices[0].attempts == 2
     if scenario_id == "R1":
         assert run.invoices[0].attempts == 4
         assert any(check.name == "honors_retry_after" and check.passed for check in run.checks)
         assert time_ns == 6_000_000_000
-    if scenario_id == "R5":
-        assert run.invoices[0].status == "suspended"
-        assert "found 0" in next(c.detail for c in run.checks if c.name == "exactly_one_payment")
 
 
 @pytest.mark.asyncio
@@ -65,7 +62,7 @@ async def test_scenario_api_lists_runs_and_retrieves_a_failed_trace() -> None:
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
         catalog = await client.get("/api/scenarios")
-        ran = await client.post("/api/scenarios/R5/run")
+        ran = await client.post("/api/scenarios/R5/run?single_attempt=true")
         held_out = await client.post("/api/scenarios/P2/run?variant=held-out-2")
         invalid_variant = await client.post("/api/scenarios/P2/run?variant=arbitrary")
         missing = await client.post("/api/scenarios/unknown/run")
@@ -76,7 +73,16 @@ async def test_scenario_api_lists_runs_and_retrieves_a_failed_trace() -> None:
     assert {item["id"] for item in catalog.json()} == set(SCENARIOS)
     assert ran.json()["trace_id"] == trace_id
     assert ran.json()["passed"] is False
+    assert ran.json()["attempt_limit"] == 1
+    assert ran.json()["invoices"][0]["status"] == "suspended"
+    assert any(
+        check["name"] == "exactly_one_payment" and "found 0" in check["detail"]
+        for check in ran.json()["checks"]
+    )
     assert trace.json()["spans"][0]["outcome"] == "failed_check"
+    assert any(
+        span["kind"] == "fault" and span["http_status"] == 503 for span in trace.json()["spans"]
+    )
     assert missing.status_code == 404
     assert held_out.status_code == 200
     assert held_out.json()["seed"] == SCENARIOS["P2"].held_out_seeds[1]

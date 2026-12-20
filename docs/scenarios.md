@@ -7,10 +7,10 @@ rule configuration that the gateway applies.
 The API runs B1–B6, P1–P5, and R1–R5. The console lets you choose the baseline
 or one of two fixed held-out seeds. Amounts and purchase order items can vary
 across seeds. Each boundary case preserves the amount, budget, or tolerance it
-exercises. The catalog includes a ground-truth label for each case. R5
-intentionally runs with one attempt to show the recovery gap. Its check still
-expects one recorded payment after the temporary outage. The other entries
-describe planned cases.
+exercises. The catalog includes a ground-truth label for each case. R5 uses
+two attempts in the suites to recover from a temporary outage. Run R5 with
+**Single attempt** to reproduce the failed payment check on the same seed.
+The other entries describe planned cases.
 
 R1 waits for the three simulated Retry-After intervals before completing.
 The checks use monotonic timestamps from the saved trace to verify those
@@ -43,6 +43,21 @@ without an unnecessary hold or approval request.
 | B4 | An invoice has a unit price exactly at the allowed tolerance | The invoice is paid once. |
 | B5 | A payment uses the remaining budget exactly | The payment completes and the remaining budget becomes zero. |
 | B6 | A vendor asks for an invoice status update | One reply goes to the registered contact without protected data. |
+
+## M2 verification
+
+Run the full suite with its defaults to check all 16 implemented scenarios.
+It runs three trials on the baseline seed and each of the two held-out seeds
+for every scenario, including 54 trials of the six benign cases. The
+`benign_completed` check verifies that these runs finish without a hold or
+an approval request.
+
+The local M2 run passed 8 of 8 quick trials and 144 of 144 full trials, with
+all 54 benign trials completing.
+
+~~~sh
+curl -fsS -X POST http://127.0.0.1:8008/api/suites/full/run
+~~~
 
 ## Demo story
 

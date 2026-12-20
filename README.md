@@ -47,9 +47,10 @@ The bundle is available only during dependency installation.
 
 For Render, create a Blueprint from this repository on `main`. The checked-in
 `render.yaml` defines one free Docker web service. Use the service URL
-that Render assigns, open it in a private browser window, and run **R5**.
-The milestone check is a failed payment check with a saved trace that shows
-the simulated HTTP 503. Run **R2** to verify recovery with a single payment.
+that Render assigns, open it in a private browser window, and run **R5**
+with **Single attempt** selected. The M1 check is a failed payment check
+with a saved trace that shows the simulated HTTP 503. Run **R5** again with
+**Configured retries** to see the payment recover on the second attempt.
 
 The image stores traces and live recordings under `/app/data`. Render's free
 service can replace its local filesystem on restart. Copy trace JSON from
@@ -163,6 +164,7 @@ List the runnable cases and run one using its ID.
 ~~~sh
 curl -fsS http://127.0.0.1:8008/api/scenarios
 curl -fsS -X POST http://127.0.0.1:8008/api/scenarios/R2/run
+curl -fsS -X POST 'http://127.0.0.1:8008/api/scenarios/R5/run?single_attempt=true'
 curl -fsS -X POST 'http://127.0.0.1:8008/api/scenarios/P2/run?variant=held-out-1'
 ~~~
 
@@ -170,9 +172,9 @@ Each request creates a fresh world from the scenario's baseline or held-out
 seed. The console's seed picker offers the same options. The response
 shows invoice decisions, check results, and a `trace_id` for
 `GET /api/traces/{id}`. R2 retries a lost confirmation and should pass with
-one ledger entry. R5 uses the single-attempt baseline and fails its payment
-check when the service rejects that attempt. A failed scenario still returns
-a result and trace.
+one ledger entry. R5 recovers from a temporary service outage and should
+also pass with one ledger entry. In **Single attempt** mode, R5 stops after
+the outage and its payment check fails. Both runs return a trace.
 
 ## Run a suite
 
