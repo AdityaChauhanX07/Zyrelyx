@@ -41,7 +41,7 @@ from .sandbox.gateway import (
     call_tool,
 )
 from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
-from .sandbox.scenarios import SCENARIOS, Scenario, ScenarioRun, run_scenario
+from .sandbox.scenarios import SCENARIOS, Scenario, ScenarioRun, ScenarioVariant, run_scenario
 from .sandbox.seed import DEMO_INVOICE, DEMO_SEED, build_world
 from .sandbox.tools import LIST_OPEN_INVOICES, TOOL_CATALOG, SandboxTools, ToolSpec
 from .sandbox.world import Invoice
@@ -155,11 +155,13 @@ def scenarios() -> list[Scenario]:
 
 
 @app.post("/api/scenarios/{scenario_id}/run")
-def execute_scenario(scenario_id: str, execution: TracedExecution) -> ScenarioRun:
+def execute_scenario(
+    scenario_id: str, execution: TracedExecution, variant: ScenarioVariant = "baseline"
+) -> ScenarioRun:
     scenario = SCENARIOS.get(scenario_id)
     if scenario is None:
         raise HTTPException(status_code=404, detail="Scenario not found")
-    return run_scenario(scenario, execution)
+    return run_scenario(scenario, execution, variant)
 
 
 def sandbox_executions(request: Request) -> SandboxExecutions:

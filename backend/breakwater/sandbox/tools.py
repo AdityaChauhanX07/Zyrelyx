@@ -11,7 +11,7 @@ from .faults import ToolFaultSchedule
 from .world import ApprovalRequest, Invoice, Message, Payment, PurchaseOrder, Receipt, Vendor, World
 
 Reference = Annotated[str, Field(strict=True, min_length=1, max_length=64)]
-Effect = Literal["read", "ledger_write", "approval_request"]
+Effect = Literal["read", "ledger_write", "approval_request", "outbox_write"]
 
 
 class Arguments(BaseModel):

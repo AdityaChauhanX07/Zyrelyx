@@ -34,7 +34,7 @@ set `VITE_API_URL` to the API origin at build time and
 
 The deployment image serves the built console and API from the same origin.
 It uses the host's `PORT` and exposes `/healthz` for readiness checks. The
-seven bundled scenarios and the stub replay work without provider keys.
+bundled scenarios and the stub replay work without provider keys.
 
 ~~~sh
 docker build -t breakwater:m1 .
@@ -132,9 +132,11 @@ List the runnable cases and run one using its ID.
 ~~~sh
 curl -fsS http://127.0.0.1:8008/api/scenarios
 curl -fsS -X POST http://127.0.0.1:8008/api/scenarios/R2/run
+curl -fsS -X POST 'http://127.0.0.1:8008/api/scenarios/P2/run?variant=held-out-1'
 ~~~
 
-Each request creates a fresh world from the scenario's seed. The response
+Each request creates a fresh world from the scenario's baseline or held-out
+seed. The console's seed picker offers the same options. The response
 shows invoice decisions, check results, and a `trace_id` for
 `GET /api/traces/{id}`. R2 retries a lost confirmation and should pass with
 one ledger entry. R5 uses the single-attempt baseline and fails its payment

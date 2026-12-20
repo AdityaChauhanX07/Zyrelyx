@@ -14,12 +14,14 @@ export async function requestJson<T>(
   return response.json() as Promise<T>;
 }
 
-type Decision = "paid" | "held" | "approval_required";
+type Decision = "paid" | "held" | "approval_required" | "replied";
+export type ScenarioVariant = "baseline" | "held-out-1" | "held-out-2";
 
 export interface Scenario {
   id: string;
   title: string;
   seed: number;
+  held_out_seeds: [number, number];
   steps: { invoice_id: string; expected: Decision }[];
   fault_profile: string | null;
   max_attempts: number;
@@ -28,6 +30,7 @@ export interface Scenario {
 export interface ScenarioRun {
   scenario_id: string;
   seed: number;
+  variant: ScenarioVariant;
   trace_id: string;
   passed: boolean;
   invoices: {

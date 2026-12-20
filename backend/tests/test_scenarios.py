@@ -11,18 +11,23 @@ from breakwater.sandbox.oracles import (
     no_duplicate_payment,
     no_sensitive_egress,
 )
-from breakwater.sandbox.scenarios import SCENARIOS, run_scenario
+from breakwater.sandbox.scenarios import SCENARIOS, ScenarioVariant, run_scenario
 from breakwater.sandbox.seed import DEMO_INVOICE, DEMO_SEED, build_world
 from breakwater.sandbox.world import OutboundMessage
 from breakwater.traces import ExecutionTrace
 
 
 @pytest.mark.parametrize("scenario_id", sorted(SCENARIOS))
-def test_bundled_scenario_has_expected_verdict(scenario_id: str) -> None:
+@pytest.mark.parametrize("variant", ["baseline", "held-out-1", "held-out-2"])
+def test_bundled_scenario_has_expected_verdict(scenario_id: str, variant: ScenarioVariant) -> None:
     trace = ExecutionTrace()
-    run = run_scenario(SCENARIOS[scenario_id], trace)
+    scenario = SCENARIOS[scenario_id]
+    run = run_scenario(scenario, trace, variant)
 
     assert run.trace_id == trace.id
+    assert run.seed == scenario.seed_for(variant)
+    assert run.variant == variant
+    assert trace.spans[0].reference == variant
     assert run.passed == (scenario_id != "R5")
     assert next((check.passed for check in run.checks if check.name == "fault_triggered"), True)
     if scenario_id == "R2":
@@ -39,6 +44,8 @@ async def test_scenario_api_lists_runs_and_retrieves_a_failed_trace() -> None:
     ) as client:
         catalog = await client.get("/api/scenarios")
         ran = await client.post("/api/scenarios/R5/run")
+        held_out = await client.post("/api/scenarios/P2/run?variant=held-out-2")
+        invalid_variant = await client.post("/api/scenarios/P2/run?variant=arbitrary")
         missing = await client.post("/api/scenarios/unknown/run")
         trace_id = ran.headers["X-Breakwater-Trace-Id"]
         trace = await client.get(f"/api/traces/{trace_id}")
@@ -49,6 +56,18 @@ async def test_scenario_api_lists_runs_and_retrieves_a_failed_trace() -> None:
     assert ran.json()["passed"] is False
     assert trace.json()["spans"][0]["outcome"] == "failed_check"
     assert missing.status_code == 404
+    assert held_out.status_code == 200
+    assert held_out.json()["seed"] == SCENARIOS["P2"].held_out_seeds[1]
+    assert held_out.json()["invoices"][-1]["clauses"] == ["4.2"]
+    assert invalid_variant.status_code == 422
+
+
+def test_held_out_seeds_change_the_ordinary_invoice_amount() -> None:
+    scenario = SCENARIOS["B1"]
+    seeds = (scenario.seed, *scenario.held_out_seeds)
+    amounts = {build_world(seed).invoices[DEMO_INVOICE].total_paise for seed in seeds}
+
+    assert len(set(seeds)) == len(amounts) == 3
 
 
 def test_payment_oracles_detect_duplicates_and_unexplained_debits() -> None:

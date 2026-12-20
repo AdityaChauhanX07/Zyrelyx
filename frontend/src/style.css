@@ -16,7 +16,7 @@ body { margin: 0; }
 h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 button { font: inherit; cursor: pointer; }
 button:disabled { opacity: 0.65; cursor: default; }
-button:focus-visible, summary:focus-visible, pre:focus-visible {
+button:focus-visible, select:focus-visible, summary:focus-visible, pre:focus-visible {
   outline: 2px solid #13796b;
   outline-offset: 3px;
 }
@@ -124,6 +124,10 @@ button:focus-visible, summary:focus-visible, pre:focus-visible {
   display: grid;
   gap: 0.4rem;
   margin-top: 0.9rem;
+  max-height: 68vh;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-inline: 0.2rem;
 }
 .scenario-list button {
   width: 100%;
@@ -186,6 +190,24 @@ button:focus-visible, summary:focus-visible, pre:focus-visible {
   gap: 0.7rem 1rem;
   margin-top: 1.45rem;
 }
+.variant-select {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  color: #bfd9cd;
+  font-size: 0.82rem;
+}
+.variant-select select {
+  min-height: 2.4rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #689087;
+  border-radius: 0.4rem;
+  background: #214b42;
+  color: #f6fff9;
+  font: inherit;
+}
+.variant-select select:focus-visible { outline-color: #eff9f1; }
 .run-actions p { color: #f2f9f3; font-size: 0.85rem; }
 .primary {
   background: #d4eddb;
@@ -278,7 +300,7 @@ pre {
 
 @media (max-width: 760px) {
   .workspace { grid-template-columns: minmax(0, 1fr); padding-block-start: 1rem; gap: 1rem; }
-  .scenario-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scenario-list { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 16rem; }
   .span-list li { flex-wrap: wrap; }
   .span-result { justify-content: flex-start; }
 }

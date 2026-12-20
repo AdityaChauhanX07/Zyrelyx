@@ -7,6 +7,7 @@ export const decisionLabel = {
   held: "Held",
   approval_required: "Approval required",
   suspended: "Suspended",
+  replied: "Replied",
 };
 
 export function words(value: string) {

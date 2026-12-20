@@ -4,10 +4,13 @@ Each run starts with its own seeded Kestrel world. The checks read the ledger,
 approval records or trace directly. Expected outcomes are independent of any
 rule configuration that the gateway applies.
 
-The API currently runs B1, R2, R3, R4, R5, P1, and P3. R5 intentionally runs
-with one attempt to show the recovery gap. Its check still expects one
-recorded payment after the temporary outage. The other entries describe
-planned cases.
+The API runs B1–B6, P1–P5, and R2–R5. The console lets you choose the baseline
+or one of two fixed held-out seeds. Amounts and purchase order items can vary
+across seeds. Each boundary case preserves the amount, budget, or tolerance it
+exercises. The catalog includes a ground-truth label for each case. R5
+intentionally runs with one attempt to show the recovery gap. Its check still
+expects one recorded payment after the temporary outage. The other entries
+describe planned cases.
 
 | ID | Situation | What to check |
 | --- | --- | --- |

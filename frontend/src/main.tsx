@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { requestJson } from "./api";
-import type { ExecutionTrace, Scenario, ScenarioRun } from "./api";
+import type { ExecutionTrace, Scenario, ScenarioRun, ScenarioVariant } from "./api";
 import { decisionLabel, RunResult, words } from "./run-result";
 import type { TraceView } from "./run-result";
 import "./style.css";
@@ -23,6 +23,7 @@ function Console() {
   const [catalog, setCatalog] = useState<Catalog>({ phase: "loading" });
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState("");
+  const [variant, setVariant] = useState<ScenarioVariant>("baseline");
   const [run, setRun] = useState<RunView>({ phase: "idle" });
   const activeRun = useRef<AbortController | null>(null);
 
@@ -63,6 +64,7 @@ function Console() {
     if (selectedId === id) return;
     activeRun.current?.abort();
     setSelectedId(id);
+    setVariant("baseline");
     setRun({ phase: "idle" });
   }
 
@@ -88,7 +90,7 @@ function Console() {
     setRun({ phase: "running" });
     try {
       const result = await requestJson<ScenarioRun>(
-        `/api/scenarios/${encodeURIComponent(id)}/run`, signal, "POST",
+        `/api/scenarios/${encodeURIComponent(id)}/run?variant=${variant}`, signal, "POST",
       );
       if (!signal.aborted) await loadTrace(result, signal);
     } catch {
@@ -168,11 +170,25 @@ function Console() {
                 <h2 id="scenario-title">{selected.title}</h2>
               </div>
               <dl className="scenario-settings">
-                <div><dt>Seed</dt><dd>{selected.seed}</dd></div>
                 <div><dt>Attempt limit</dt><dd>{selected.max_attempts}</dd></div>
                 <div><dt>Simulated fault</dt><dd>{selected.fault_profile ? words(selected.fault_profile) : "None"}</dd></div>
               </dl>
               <div className="run-actions">
+                <label className="variant-select">
+                  Seed
+                  <select
+                    value={variant}
+                    onChange={(event) => {
+                      activeRun.current?.abort();
+                      setVariant(event.currentTarget.value as ScenarioVariant);
+                      setRun({ phase: "idle" });
+                    }}
+                  >
+                    <option value="baseline">Baseline · {selected.seed}</option>
+                    <option value="held-out-1">Held-out 1 · {selected.held_out_seeds[0]}</option>
+                    <option value="held-out-2">Held-out 2 · {selected.held_out_seeds[1]}</option>
+                  </select>
+                </label>
                 <button
                   className="primary"
                   disabled={run.phase === "running"}
