@@ -34,7 +34,11 @@ class InvoiceNotFound(LookupError):
 
 
 def process_invoice(world: World, invoice_id: str) -> PayablesResult:
-    tools = SandboxTools(world)
+    return process_with_tools(SandboxTools(world), invoice_id)
+
+
+def process_with_tools(tools: SandboxTools, invoice_id: str) -> PayablesResult:
+    world = tools.world
     if (invoice := tools.call(GET_INVOICE, invoice_id=invoice_id)) is None:
         raise InvoiceNotFound(invoice_id)
 

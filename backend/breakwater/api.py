@@ -1,11 +1,11 @@
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from os import getenv
 from secrets import compare_digest
 from typing import Annotated
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,6 +18,7 @@ from .models import (
     NoModelAvailable,
     configured_providers,
 )
+from .sandbox.agent import AgentRun, InvalidInvoiceSelection, NoOpenInvoices, run_payables_agent
 from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
 from .sandbox.seed import DEMO_INVOICE, DEMO_SEED, build_world
 from .sandbox.tools import LIST_OPEN_INVOICES, TOOL_CATALOG, SandboxTools, ToolSpec
@@ -26,10 +27,13 @@ from .sandbox.world import Invoice
 MAX_SEED = 2**32 - 1
 
 
-class PayablesRequest(BaseModel):
+class SandboxRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     seed: int = Field(default=DEMO_SEED, ge=0, le=MAX_SEED)
+
+
+class PayablesRequest(SandboxRequest):
     invoice_id: str = Field(default=DEMO_INVOICE, min_length=1, max_length=64)
 
 
@@ -74,13 +78,10 @@ def sandbox_payables(request: PayablesRequest) -> PayablesResult:
         raise HTTPException(status_code=404, detail="Invoice not found in this sandbox") from exc
 
 
-@app.post("/gw/llm/v1/chat/completions")
-async def chat_completion(
-    body: ChatRequest,
+def require_model_router(
     request: Request,
-    response: Response,
     authorization: Annotated[str | None, Header()] = None,
-) -> ChatCompletion:
+) -> ModelRouter:
     gateway_token: str | None = request.app.state.model_gateway_token
     if not gateway_token:
         raise HTTPException(status_code=503, detail="Model gateway is disabled")
@@ -90,8 +91,13 @@ async def chat_completion(
         )
 
     router: ModelRouter = request.app.state.model_router
+    return router
+
+
+@contextmanager
+def model_errors() -> Iterator[None]:
     try:
-        provider, completion = await router.complete(body)
+        yield
     except ModelQuotaExhausted as exc:
         raise HTTPException(status_code=429, detail="Model quota exhausted") from exc
     except NoModelAvailable as exc:
@@ -99,5 +105,28 @@ async def chat_completion(
     except ModelRequestRejected as exc:
         raise HTTPException(status_code=502, detail="Model provider rejected the request") from exc
 
+
+@app.post("/gw/llm/v1/chat/completions")
+async def chat_completion(
+    body: ChatRequest,
+    response: Response,
+    router: Annotated[ModelRouter, Depends(require_model_router)],
+) -> ChatCompletion:
+    with model_errors():
+        provider, completion = await router.complete(body)
+
     response.headers["X-Breakwater-Provider"] = provider
     return completion
+
+
+@app.post("/api/sandbox/payables/agent")
+async def sandbox_payables_agent(
+    body: SandboxRequest, router: Annotated[ModelRouter, Depends(require_model_router)]
+) -> AgentRun:
+    try:
+        with model_errors():
+            return await run_payables_agent(build_world(body.seed), router)
+    except NoOpenInvoices as exc:
+        raise HTTPException(status_code=409, detail="No open invoices in this sandbox") from exc
+    except InvalidInvoiceSelection as exc:
+        raise HTTPException(status_code=502, detail="Model did not select an open invoice") from exc

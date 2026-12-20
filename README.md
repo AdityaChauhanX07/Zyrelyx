@@ -52,9 +52,10 @@ after validating their arguments and records the calls in order.
 
 ## Optional model gateway
 
-The sandbox runner uses no model service. To test text completions separately,
-set `BREAKWATER_MODEL_GATEWAY_TOKEN` and configure one or both providers in
-the API server's environment. Use a private token for the gateway itself.
+The direct payables endpoint uses no model service. For text completions or
+model-assisted invoice selection, set `BREAKWATER_MODEL_GATEWAY_TOKEN` and
+configure one or both providers in the API server's environment. Use a private
+token for the gateway itself.
 
 | Provider | Server environment variables |
 | --- | --- |
@@ -73,6 +74,23 @@ to OpenRouter when Groq is unavailable or over quota. The response header
 
 Minute buckets and UTC daily quotas are local to one API process and reset on a
 restart. Keep this gateway private, and use synthetic inputs on the demo.
+
+### Run with model-assisted invoice selection
+
+With a provider configured, send a seeded agent request using the same gateway
+token.
+
+~~~sh
+curl -fsS http://127.0.0.1:8008/api/sandbox/payables/agent \
+  -H "Authorization: Bearer ${BREAKWATER_MODEL_GATEWAY_TOKEN}" \
+  -H 'Content-Type: application/json' \
+  -d '{"seed": 4207}'
+~~~
+
+The model receives invoice IDs and issue dates and chooses one open invoice.
+The runner checks the chosen invoice and makes the payment, hold, or approval
+decision using synthetic records. A reply outside the queue ends the run before
+any writes. The response includes the provider, model, decision, and tool trace.
 
 ## Checks
 
