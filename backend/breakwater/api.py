@@ -1,16 +1,18 @@
+from asyncio import to_thread
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from os import getenv
 from pathlib import Path
 from secrets import compare_digest
-from typing import Annotated
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .cassettes import CASSETTE_ID_PATTERN, Cassette, CassetteStore, InvalidCassette
 from .models import (
     ChatCompletion,
     ChatRequest,
@@ -20,7 +22,13 @@ from .models import (
     NoModelAvailable,
     configured_providers,
 )
-from .sandbox.agent import AgentRun, InvalidInvoiceSelection, NoOpenInvoices, run_payables_agent
+from .sandbox.agent import (
+    AgentRun,
+    CassetteMismatch,
+    InvalidInvoiceSelection,
+    NoOpenInvoices,
+    run_payables_agent,
+)
 from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
 from .sandbox.seed import DEMO_INVOICE, DEMO_SEED, build_world
 from .sandbox.tools import LIST_OPEN_INVOICES, TOOL_CATALOG, SandboxTools, ToolSpec
@@ -30,6 +38,8 @@ from .traces import ExecutionTrace, TraceStore
 MAX_SEED = 2**32 - 1
 TRACE_HEADER = "X-Breakwater-Trace-Id"
 DEFAULT_TRACE_DB = Path(__file__).resolve().parents[1] / ".breakwater" / "traces.sqlite3"
+DEFAULT_CASSETTES = DEFAULT_TRACE_DB.parent / "cassettes"
+BUNDLED_CASSETTES = Path(__file__).resolve().parents[2] / "evals" / "cassettes"
 
 
 class SandboxRequest(BaseModel):
@@ -40,6 +50,17 @@ class SandboxRequest(BaseModel):
 
 class PayablesRequest(SandboxRequest):
     invoice_id: str = Field(default=DEMO_INVOICE, min_length=1, max_length=64)
+
+
+class AgentRequest(SandboxRequest):
+    mode: Literal["live", "record", "replay"] = "live"
+    cassette_id: Annotated[str, Field(pattern=CASSETTE_ID_PATTERN)] | None = None
+
+    @model_validator(mode="after")
+    def check_cassette_id(self) -> Self:
+        if (self.mode == "replay") != (self.cassette_id is not None):
+            raise ValueError("cassette_id is required in replay mode and omitted in other modes")
+        return self
 
 
 @asynccontextmanager
@@ -163,13 +184,38 @@ async def chat_completion(
 
 @app.post("/api/sandbox/payables/agent")
 async def sandbox_payables_agent(
-    body: SandboxRequest,
-    router: Annotated[ModelRouter, Depends(require_model_router)],
+    body: AgentRequest,
+    request: Request,
     execution: TracedExecution,
+    authorization: Annotated[str | None, Header()] = None,
 ) -> AgentRun:
+    directory = getenv("BREAKWATER_CASSETTE_DIR")
+    store = CassetteStore(
+        Path(directory).expanduser() if directory else DEFAULT_CASSETTES, BUNDLED_CASSETTES
+    )
+    model: ModelRouter | Cassette
     try:
+        if body.cassette_id is not None:
+            cassette = await to_thread(store.load, body.cassette_id)
+            if cassette is None:
+                raise HTTPException(status_code=404, detail="Model cassette not found")
+            model = cassette
+        else:
+            model = require_model_router(request, authorization)
         with model_errors():
-            return await run_payables_agent(build_world(body.seed), router, execution)
+            return await run_payables_agent(
+                build_world(body.seed),
+                model,
+                execution,
+                seed=body.seed,
+                record_to=store if body.mode == "record" else None,
+            )
+    except InvalidCassette as exc:
+        raise HTTPException(status_code=409, detail="Model cassette failed validation") from exc
+    except CassetteMismatch as exc:
+        raise HTTPException(
+            status_code=409, detail="Model cassette does not match this run"
+        ) from exc
     except NoOpenInvoices as exc:
         raise HTTPException(status_code=409, detail="No open invoices in this sandbox") from exc
     except InvalidInvoiceSelection as exc:

@@ -92,6 +92,28 @@ The runner checks the chosen invoice and makes the payment, hold, or approval
 decision using synthetic records. A reply outside the queue ends the run before
 any writes. The response includes the provider, model, decision, and tool trace.
 
+### Record and replay a selection
+
+To record a live selection, add `"mode": "record"` to the authenticated
+agent request. The response includes a `cassette_id`. Run the same seed
+with `"mode": "replay"` and that ID to reuse the selection without a model
+service or gateway token.
+
+This bundled reference uses a stub model response.
+
+~~~sh
+curl -fsS http://127.0.0.1:8008/api/sandbox/payables/agent \
+  -H 'Content-Type: application/json' \
+  -d '{"seed": 4207, "mode": "replay", "cassette_id": "658239f1441e3b4096879f7f24f7949aea9f278a9ee8da1bdbb7a52e9efd030e"}'
+~~~
+
+Recordings contain the validated invoice ID, provider and model metadata, and
+a digest of the seed and model request. Replay checks the digest and runs
+the same invoice policy checks. A missing or mismatched recording returns an
+error without contacting a provider. Live recordings are stored in
+`backend/.breakwater/cassettes/` by default. Set `BREAKWATER_CASSETTE_DIR`
+to use another writable directory.
+
 ## Inspect a saved trace
 
 Read the `X-Breakwater-Trace-Id` response header from an invoice run, queue

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "request_sha256": "c3194a727a8a64a4e95f5e5961f6301dd9d18452b142b8f0fd6f073dd7e76445",
+  "origin": "stub",
+  "provider": "stub",
+  "model": "payables-reference",
+  "invoice_id": "INV-2001"
+}
