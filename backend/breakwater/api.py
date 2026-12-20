@@ -45,6 +45,7 @@ from .sandbox.gateway import (
     call_tool,
 )
 from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
+from .sandbox.regressions import REGRESSIONS, RegressionCase
 from .sandbox.risk_profile import RiskMap, build_risk_map, sandbox_tool_specs
 from .sandbox.run_store import DurableRun, RunPlan, RunStore
 from .sandbox.scenarios import SCENARIOS, Scenario, ScenarioRun, ScenarioVariant, run_scenario
@@ -53,7 +54,7 @@ from .sandbox.suites import (
     MAX_TRIALS,
     SUITE_WORKERS,
     SUITES,
-    VARIANTS,
+    InvalidSuiteSeeds,
     Suite,
     SuiteBusy,
     SuiteRun,
@@ -209,6 +210,11 @@ def suites() -> list[Suite]:
     return list(SUITES.values())
 
 
+@app.get("/api/suites/regression/cases")
+def regression_cases() -> tuple[RegressionCase, ...]:
+    return REGRESSIONS
+
+
 @app.post("/api/suites/{suite_id}/run")
 async def execute_suite(
     suite_id: str,
@@ -227,10 +233,12 @@ async def execute_suite(
             suite,
             store,
             trials if trials is not None else suite.default_trials,
-            seeds if seeds is not None else suite.default_seeds,
+            suite.variants(seeds),
         )
     except SuiteBusy as exc:
         raise HTTPException(status_code=429, detail="A suite is already running") from exc
+    except InvalidSuiteSeeds as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def durable_run_store(request: Request) -> RunStore | None:
@@ -264,13 +272,15 @@ def start_run(body: StartRun, response: Response, store: DurableRuns) -> Durable
         run = store.enqueue(
             RunPlan(
                 suite_id=suite.id,
-                scenarios=tuple(SCENARIOS[scenario_id] for scenario_id in suite.scenario_ids),
-                variants=VARIANTS[body.seeds or suite.default_seeds],
+                scenarios=suite.scenarios(),
+                variants=suite.variants(body.seeds),
                 trials=body.trials or suite.default_trials,
             )
         )
     except SuiteBusy as exc:
         raise HTTPException(status_code=429, detail="The run queue is full") from exc
+    except InvalidSuiteSeeds as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except OperationalError as exc:
         raise HTTPException(status_code=503, detail="The run database is unavailable") from exc
     response.headers["Location"] = f"/api/runs/{run.id}"

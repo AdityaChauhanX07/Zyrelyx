@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ..traces import ExecutionTrace, TraceStore
+from .regressions import REGRESSION_SCENARIOS
 from .scenarios import SCENARIOS, Scenario, ScenarioRun, ScenarioVariant, run_scenario
 
 VariantSelection = Literal["baseline", "held-out", "all"]
@@ -22,11 +23,23 @@ class Suite:
     scenario_ids: tuple[str, ...]
     default_trials: int
     default_seeds: VariantSelection
+    fixed_seeds: bool = False
+
+    def scenarios(self) -> tuple[Scenario, ...]:
+        catalog = REGRESSION_SCENARIOS if self.id == "regression" else SCENARIOS
+        return tuple(catalog[scenario_id] for scenario_id in self.scenario_ids)
+
+    def variants(self, seeds: VariantSelection | None) -> tuple[ScenarioVariant, ...]:
+        selected = seeds or self.default_seeds
+        if self.fixed_seeds and selected != self.default_seeds:
+            raise InvalidSuiteSeeds("Regression cases use their recorded seeds")
+        return VARIANTS[selected]
 
 
 SUITES = {
     "quick": Suite("quick", ("B1", "B6", "R2", "R3", "R4", "R5", "P1", "P3"), 1, "baseline"),
     "full": Suite("full", tuple(SCENARIOS), MAX_TRIALS, "all"),
+    "regression": Suite("regression", tuple(REGRESSION_SCENARIOS), 1, "baseline", fixed_seeds=True),
 }
 
 
@@ -51,6 +64,10 @@ class SuiteRun:
 
 
 class SuiteBusy(Exception):
+    pass
+
+
+class InvalidSuiteSeeds(ValueError):
     pass
 
 
@@ -83,16 +100,19 @@ class SuiteRunner:
         self.active = asyncio.Lock()
 
     async def run(
-        self, suite: Suite, store: TraceStore, trials: int, seeds: VariantSelection
+        self,
+        suite: Suite,
+        store: TraceStore,
+        trials: int,
+        variants: tuple[ScenarioVariant, ...],
     ) -> SuiteRun:
         if self.active.locked():
             raise SuiteBusy
 
-        variants = VARIANTS[seeds]
         async with self.active, asyncio.TaskGroup() as group:
             cases = [
-                group.create_task(self.run_case(SCENARIOS[scenario_id], variant, trials, store))
-                for scenario_id in suite.scenario_ids
+                group.create_task(self.run_case(scenario, variant, trials, store))
+                for scenario in suite.scenarios()
                 for variant in variants
             ]
 

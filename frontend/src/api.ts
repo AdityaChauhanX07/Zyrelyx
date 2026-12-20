@@ -55,6 +55,7 @@ export interface SuiteDefinition {
   scenario_ids: string[];
   default_trials: number;
   default_seeds: SeedSelection;
+  fixed_seeds: boolean;
 }
 
 export interface ScenarioTrials {

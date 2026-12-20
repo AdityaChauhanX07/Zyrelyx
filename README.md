@@ -181,17 +181,21 @@ the outage and its payment check fails. Both runs return a trace.
 Open **Suite results** in the console to choose a suite, trial count, and
 seed set. Select a result cell to inspect an individual trial and its trace.
 
-`GET /api/suites` lists the quick and full suites. Quick runs eight
-scenarios once at the baseline seed. Full runs the complete catalog three
-times for each baseline and held-out seed.
+`GET /api/suites` lists the quick, full, and regression suites. Quick runs
+eight scenarios once at the baseline seed. Full runs the complete catalog
+three times for each baseline and held-out seed. Regression uses the seeds
+recorded for a curated set of reliability and payables cases.
 
 ~~~sh
 curl -fsS -X POST http://127.0.0.1:8008/api/suites/quick/run
 curl -fsS -X POST 'http://127.0.0.1:8008/api/suites/full/run?trials=2&seeds=held-out'
+curl -fsS -X POST http://127.0.0.1:8008/api/suites/regression/run
 ~~~
 
-Use `trials=1` through `trials=3` and `seeds=baseline`, `seeds=held-out`,
-or `seeds=all` to override the defaults. Results are grouped by scenario
+Use `trials=1` through `trials=3` to override the trial count. Quick and full
+also accept `seeds=baseline`, `seeds=held-out`, or `seeds=all`.
+`GET /api/suites/regression/cases` lists the pinned seeds, the checks each
+case must retain, and its reason for inclusion. Results are grouped by scenario
 and seed, with a pass count, a passed, failed, or flaky verdict, and a saved
 trace per trial. A flaky verdict means repeated runs of the same scenario and
 seed gave mixed results.
@@ -199,6 +203,10 @@ seed gave mixed results.
 The suite runs entirely on synthetic data. It uses up to four local workers
 and accepts one suite at a time per API process. Each trial builds a fresh
 world before running its checks.
+
+The [regression corpus](backend/breakwater/sandbox/regressions.yaml) is
+reviewed alongside the runnable scenario catalog. Startup validation catches
+duplicate entries, missing scenarios, and removed checks.
 
 ### Resume a suite after a restart
 
