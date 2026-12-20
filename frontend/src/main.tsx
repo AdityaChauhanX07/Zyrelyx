@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { requestJson } from "./api";
-import type { ExecutionTrace, Scenario, ScenarioRun, ScenarioVariant } from "./api";
-import { decisionLabel, RunResult, words } from "./run-result";
-import type { TraceView } from "./run-result";
+import type { Scenario, ScenarioRun, ScenarioVariant } from "./api";
+import { decisionLabel, RunDetails, words } from "./run-result";
+import { SuiteConsole } from "./suite-console";
 import "./style.css";
 
 type Catalog = { phase: "loading" | "error" } | { phase: "ready"; scenarios: Scenario[] };
 type RunView =
   | { phase: "idle" | "running" | "error" }
-  | { phase: "complete"; result: ScenarioRun; trace: TraceView };
+  | { phase: "complete"; result: ScenarioRun };
 
 const statusLabel = {
   checking: "Checking connection",
@@ -18,6 +18,8 @@ const statusLabel = {
 };
 
 function Console() {
+  const [view, setView] = useState<"scenarios" | "suites">("scenarios");
+  const [suiteOpened, setSuiteOpened] = useState(false);
   const [status, setStatus] = useState<keyof typeof statusLabel>("checking");
   const [healthAttempt, setHealthAttempt] = useState(0);
   const [catalog, setCatalog] = useState<Catalog>({ phase: "loading" });
@@ -68,31 +70,17 @@ function Console() {
     setRun({ phase: "idle" });
   }
 
-  function replaceRunRequest() {
+  async function runScenario(id: string) {
     activeRun.current?.abort();
     const controller = new AbortController();
     activeRun.current = controller;
-    return controller.signal;
-  }
-
-  async function loadTrace(result: ScenarioRun, signal: AbortSignal) {
-    setRun({ phase: "complete", result, trace: { phase: "loading" } });
-    try {
-      const trace = await requestJson<ExecutionTrace>(`/api/traces/${result.trace_id}`, signal);
-      if (!signal.aborted) setRun({ phase: "complete", result, trace: { phase: "ready", trace } });
-    } catch {
-      if (!signal.aborted) setRun({ phase: "complete", result, trace: { phase: "error" } });
-    }
-  }
-
-  async function runScenario(id: string) {
-    const signal = replaceRunRequest();
+    const { signal } = controller;
     setRun({ phase: "running" });
     try {
       const result = await requestJson<ScenarioRun>(
         `/api/scenarios/${encodeURIComponent(id)}/run?variant=${variant}`, signal, "POST",
       );
-      if (!signal.aborted) await loadTrace(result, signal);
+      if (!signal.aborted) setRun({ phase: "complete", result });
     } catch {
       if (!signal.aborted) setRun({ phase: "error" });
     }
@@ -124,7 +112,16 @@ function Console() {
           </div>
         </div>
       </header>
-      <main className="workspace">
+      <nav className="work-nav" aria-label="Console views">
+        <button type="button" aria-current={view === "scenarios" ? "page" : undefined}
+          onClick={() => setView("scenarios")}>Scenarios</button>
+        <button type="button" aria-current={view === "suites" ? "page" : undefined}
+          onClick={() => {
+            setSuiteOpened(true);
+            setView("suites");
+          }}>Suite results</button>
+      </nav>
+      <main className="workspace" hidden={view !== "scenarios"}>
         <aside className="catalog" aria-labelledby="catalog-title">
           <h2 id="catalog-title">Scenarios</h2>
           {catalog.phase === "loading" && <p className="hint" role="status">Loading scenarios…</p>}
@@ -205,12 +202,7 @@ function Console() {
               </div>
             </section>
             {run.phase === "complete" ? (
-              <RunResult
-                key={run.result.trace_id}
-                result={run.result}
-                trace={run.trace}
-                retryTrace={() => void loadTrace(run.result, replaceRunRequest())}
-              />
+              <RunDetails key={run.result.trace_id} result={run.result} />
             ) : (
               <section className="panel" aria-labelledby="expected-title">
                 <h2 id="expected-title">Expected decisions</h2>
@@ -227,6 +219,7 @@ function Console() {
           </div>
         )}
       </main>
+      {suiteOpened && <SuiteConsole scenarios={scenarios} hidden={view !== "suites"} />}
     </>
   );
 }

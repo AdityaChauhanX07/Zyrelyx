@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
+import { requestJson } from "./api";
 import type { ExecutionTrace, ScenarioRun } from "./api";
 
-export type TraceView = { phase: "loading" | "error" } | { phase: "ready"; trace: ExecutionTrace };
+type TraceView = { phase: "loading" | "error" } | { phase: "ready"; trace: ExecutionTrace };
 
 export const decisionLabel = {
   paid: "Paid",
@@ -26,7 +28,35 @@ interface RunResultProps {
   retryTrace: () => void;
 }
 
-export function RunResult({ result, trace, retryTrace }: RunResultProps) {
+export function RunDetails({ result }: { result: ScenarioRun }) {
+  const [trace, setTrace] = useState<TraceView>({ phase: "loading" });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void requestJson<ExecutionTrace>(`/api/traces/${result.trace_id}`, controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setTrace({ phase: "ready", trace: loaded });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setTrace({ phase: "error" });
+      });
+    return () => controller.abort();
+  }, [result.trace_id, attempt]);
+
+  return (
+    <RunResult
+      result={result}
+      trace={trace}
+      retryTrace={() => {
+        setTrace({ phase: "loading" });
+        setAttempt((current) => current + 1);
+      }}
+    />
+  );
+}
+
+function RunResult({ result, trace, retryTrace }: RunResultProps) {
   const passing = result.checks.filter((check) => check.passed).length;
   return (
     <>

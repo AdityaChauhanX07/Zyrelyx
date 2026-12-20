@@ -145,6 +145,9 @@ a result and trace.
 
 ## Run a suite
 
+Open **Suite results** in the console to choose a suite, trial count, and
+seed set. Select a result cell to inspect an individual trial and its trace.
+
 `GET /api/suites` lists the quick and full suites. Quick runs eight
 scenarios once at the baseline seed. Full runs the complete catalog three
 times for each baseline and held-out seed.

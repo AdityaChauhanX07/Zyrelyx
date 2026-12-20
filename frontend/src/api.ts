@@ -1,15 +1,21 @@
 const apiUrl = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 
+export class ApiError extends Error {
+  constructor(public readonly status: number) {
+    super(`API returned HTTP ${status}`);
+  }
+}
+
 export async function requestJson<T>(
-  path: string, signal: AbortSignal, method: "GET" | "POST" = "GET",
+  path: string, signal: AbortSignal, method: "GET" | "POST" = "GET", timeoutMs = 8000,
 ): Promise<T> {
   const response = await fetch(apiUrl + path, {
     method,
-    signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`API returned HTTP ${response.status}`);
+    throw new ApiError(response.status);
   }
   return response.json() as Promise<T>;
 }
@@ -40,6 +46,33 @@ export interface ScenarioRun {
     reason: string | null;
   }[];
   checks: { name: string; passed: boolean; detail: string }[];
+}
+
+export type SeedSelection = "baseline" | "held-out" | "all";
+
+export interface SuiteDefinition {
+  id: string;
+  scenario_ids: string[];
+  default_trials: number;
+  default_seeds: SeedSelection;
+}
+
+export interface ScenarioTrials {
+  scenario_id: string;
+  variant: ScenarioVariant;
+  seed: number;
+  status: "passed" | "failed" | "flaky";
+  passed_trials: number;
+  trials: ScenarioRun[];
+}
+
+export interface SuiteRun {
+  suite_id: string;
+  trials_per_variant: number;
+  variants: ScenarioVariant[];
+  passed_trials: number;
+  failed_trials: number;
+  results: ScenarioTrials[];
 }
 
 export interface ExecutionTrace {
