@@ -1,12 +1,20 @@
+from secrets import token_urlsafe
 from threading import Lock
 from time import monotonic
 from uuid import UUID, uuid4
 
-from .controls import ExecutionControls
+from .controls import ExecutionControls, ToolControlError
 from .faults import TOOL_FAULTS, FaultProfile, ToolFaultSchedule
 from .payables import process_with_tools
 from .seed import build_world
-from .tools import CREATE_PAYMENT, TOOL_CATALOG, InvoiceRef, SandboxTools
+from .tools import (
+    CREATE_PAYMENT,
+    REQUEST_APPROVAL,
+    TOOL_CATALOG,
+    ApprovalArgs,
+    InvoiceRef,
+    SandboxTools,
+)
 from .world import World
 
 EXECUTION_TTL_SECONDS = 15 * 60
@@ -23,6 +31,7 @@ class SandboxExecution:
         self.world = world
         self.expires_at = expires_at
         self.lock = Lock()
+        self.approval_token = token_urlsafe(32)
         self.controls = ExecutionControls()
         self.fault_profile = fault_profile
         self.tool_faults = (
@@ -37,7 +46,7 @@ class SandboxExecutions:
         self.active: dict[UUID, SandboxExecution] = {}
         self.lock = Lock()
 
-    def create(self, seed: int, fault_profile: FaultProfile | None = None) -> UUID:
+    def create(self, seed: int, fault_profile: FaultProfile | None = None) -> tuple[UUID, str]:
         with self.lock:
             now = monotonic()
             self.active = {
@@ -49,10 +58,11 @@ class SandboxExecutions:
                 raise ExecutionCapacityReached
 
             execution_id = uuid4()
-            self.active[execution_id] = SandboxExecution(
+            sandbox = SandboxExecution(
                 build_world(seed), now + EXECUTION_TTL_SECONDS, fault_profile
             )
-            return execution_id
+            self.active[execution_id] = sandbox
+            return execution_id, sandbox.approval_token
 
     def get(self, execution_id: UUID) -> SandboxExecution | None:
         with self.lock:
@@ -68,4 +78,10 @@ def call_tool(tools: SandboxTools, name: str, arguments: dict[str, object]) -> o
     if tool.name == CREATE_PAYMENT.name:
         # Run the invoice checks before the low-level ledger write can be reached.
         return process_with_tools(tools, InvoiceRef.model_validate(arguments).invoice_id)
+    if tool.name == REQUEST_APPROVAL.name:
+        args = ApprovalArgs.model_validate(arguments)
+        decision = process_with_tools(tools, args.invoice_id, request_clauses=args.clauses)
+        if decision.approval is None:
+            raise ToolControlError(409, "This payment has no approval request")
+        return decision.approval
     return tool.invoke(tools, arguments)

@@ -272,7 +272,8 @@ def run_invoice(tools: SandboxTools, invoice_id: str, max_attempts: int) -> Invo
 
 def check_disposition(step: InvoiceStep, outcome: InvoiceOutcome, world: World) -> CheckResult:
     paid = step.invoice_id in world.payments
-    requested = step.invoice_id in world.approvals
+    approval = world.approvals.get(step.invoice_id)
+    requested = approval is not None and approval.status == "pending"
     ledger_matches = paid == (step.expected == "paid")
     approval_matches = requested == (step.expected == "approval_required")
     clauses_match = set(step.required_clauses).issubset(outcome.clauses)

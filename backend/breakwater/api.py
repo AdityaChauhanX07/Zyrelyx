@@ -56,7 +56,7 @@ from .sandbox.suites import (
     VariantSelection,
 )
 from .sandbox.tools import LIST_OPEN_INVOICES, TOOL_CATALOG, SandboxTools, ToolSpec
-from .sandbox.world import Invoice
+from .sandbox.world import ApprovalDecided, ApprovalDecision, ApprovalRequest, Invoice
 from .traces import ExecutionTrace, TraceStore
 
 MAX_SEED = 2**32 - 1
@@ -106,6 +106,7 @@ if web_origin := getenv("BREAKWATER_WEB_ORIGIN"):
         CORSMiddleware,
         allow_origins=[web_origin],
         allow_methods=["GET", "POST"],
+        allow_headers=["X-BW-Execution", "X-BW-Approval-Token"],
         expose_headers=[TRACE_HEADER],
     )
 
@@ -226,20 +227,67 @@ class SandboxExecutionRequest(SandboxRequest):
 class OpenedExecution(BaseModel):
     id: UUID
     expires_in_seconds: int
+    approval_token: str
 
 
 @app.post("/api/sandbox/executions", status_code=201)
 def open_sandbox_execution(
     body: SandboxExecutionRequest,
+    response: Response,
     executions: Annotated[SandboxExecutions, Depends(sandbox_executions)],
 ) -> OpenedExecution:
     try:
-        return OpenedExecution(
-            id=executions.create(body.seed, body.fault_profile),
-            expires_in_seconds=EXECUTION_TTL_SECONDS,
-        )
+        sandbox_id, approval_token = executions.create(body.seed, body.fault_profile)
     except ExecutionCapacityReached as exc:
         raise HTTPException(status_code=429, detail="Sandbox execution capacity reached") from exc
+    response.headers["Cache-Control"] = "no-store"
+    return OpenedExecution(
+        id=sandbox_id, expires_in_seconds=EXECUTION_TTL_SECONDS, approval_token=approval_token
+    )
+
+
+def review_sandbox(
+    executions: Annotated[SandboxExecutions, Depends(sandbox_executions)],
+    sandbox_id: Annotated[UUID, Header(alias="X-BW-Execution")],
+    approval_token: Annotated[str, Header(alias="X-BW-Approval-Token")] = "",
+) -> SandboxExecution:
+    sandbox = find_sandbox(executions, sandbox_id)
+    if not compare_digest(approval_token.encode(), sandbox.approval_token.encode()):
+        raise HTTPException(status_code=403, detail="Sandbox approval token required")
+    return sandbox
+
+
+ReviewSandbox = Annotated[SandboxExecution, Depends(review_sandbox)]
+
+
+@app.get("/api/sandbox/approvals")
+def pending_approvals(sandbox: ReviewSandbox) -> list[ApprovalRequest]:
+    with sandbox.lock:
+        return [
+            approval
+            for approval in sandbox.world.approvals.values()
+            if approval.status == "pending"
+        ]
+
+
+class ApprovalReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: ApprovalDecision
+
+
+@app.post("/api/sandbox/approvals/{approval_id}/decision")
+def decide_approval(
+    approval_id: str, body: ApprovalReview, sandbox: ReviewSandbox, execution: TracedExecution
+) -> ApprovalRequest:
+    action = "approve_payment" if body.decision == "approved" else "reject_payment"
+    with sandbox.lock, execution.span("control", action, reference=approval_id):
+        try:
+            return sandbox.world.decide_approval(approval_id, body.decision)
+        except ApprovalDecided as exc:
+            raise HTTPException(status_code=409, detail="Approval already decided") from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Approval request not found") from exc
 
 
 @app.post("/gw/tools/{tool_name}")

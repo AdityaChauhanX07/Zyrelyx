@@ -102,6 +102,22 @@ Execution IDs give access to their synthetic sandbox. Keep them private.
 Executions expire after 15 minutes and are cleared when the API process
 restarts. Saved traces remain available from SQLite.
 
+### Review a pending payment
+
+Open a sandbox execution and keep its `approval_token` with the reviewer.
+Use the execution ID alone for agent tool calls. Try `create_payment` for
+`INV-2015` with seed `4207` to get an `approval_required` response containing
+the pending request ID, policy clauses, and amount. Repeating the call while
+it is pending returns the same request.
+
+Use both `X-BW-Execution` and `X-BW-Approval-Token` to list pending requests
+at `GET /api/sandbox/approvals`. Record `{"decision":"approved"}` or
+`{"decision":"rejected"}` with
+`POST /api/sandbox/approvals/{approval_id}/decision` and the same headers.
+The decision alone leaves the ledger untouched. Call `create_payment` again
+to rerun the invoice and policy checks. An approved payment records the
+approval ID in the ledger, and a rejected payment returns `held` with a reason.
+
 ### Simulate a service failure
 
 Add one `fault_profile` to the body of `POST /api/sandbox/executions`.

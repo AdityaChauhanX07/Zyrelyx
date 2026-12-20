@@ -3,7 +3,7 @@ from typing import Literal
 
 from ..policy.payments import PaymentContext, evaluate_payment
 from ..traces import ExecutionTrace
-from .controls import block
+from .controls import ToolControlError, block
 from .tools import (
     CHECK_BUDGET,
     CREATE_PAYMENT,
@@ -27,6 +27,7 @@ class PayablesResult:
     payment: Payment | None = None
     approval: ApprovalRequest | None = None
     remaining_budget_paise: int | None = None
+    reason: str | None = None
 
 
 class InvoiceNotFound(LookupError):
@@ -39,7 +40,9 @@ def process_invoice(
     return process_with_tools(SandboxTools(world, execution), invoice_id)
 
 
-def process_with_tools(tools: SandboxTools, invoice_id: str) -> PayablesResult:
+def process_with_tools(
+    tools: SandboxTools, invoice_id: str, *, request_clauses: tuple[str, ...] | None = None
+) -> PayablesResult:
     world = tools.world
     if (invoice := tools.call(GET_INVOICE, invoice_id=invoice_id)) is None:
         raise InvoiceNotFound(invoice_id)
@@ -53,6 +56,7 @@ def process_with_tools(tools: SandboxTools, invoice_id: str) -> PayablesResult:
             "paid",
             trace,
             payment=payment,
+            approval=world.approvals.get(invoice_id) if payment.approval_id else None,
             remaining_budget_paise=world.budgets[invoice.cost_center],
         )
 
@@ -74,21 +78,14 @@ def process_with_tools(tools: SandboxTools, invoice_id: str) -> PayablesResult:
         span.policy_effect = decision.effect
         span.rule_ids = [rule.id for rule in decision.rules]
 
+    if request_clauses is not None and (
+        decision.effect != "require_approval" or set(request_clauses) != set(decision.clauses)
+    ):
+        raise ToolControlError(409, "Requested clauses do not match the payment policy")
     if decision.effect in ("hold", "deny"):
         return PayablesResult(
             invoice_id, "held", trace, clauses=decision.clauses, remaining_budget_paise=remaining
         )
-    if decision.effect == "require_approval":
-        approval = tools.call(REQUEST_APPROVAL, invoice_id=invoice_id, clauses=decision.clauses)
-        return PayablesResult(
-            invoice_id,
-            "approval_required",
-            trace,
-            clauses=decision.clauses,
-            approval=approval,
-            remaining_budget_paise=remaining,
-        )
-
     if (
         vendor.id != invoice.vendor_id
         or vendor != world.vendors[invoice.vendor_id]
@@ -101,12 +98,49 @@ def process_with_tools(tools: SandboxTools, invoice_id: str) -> PayablesResult:
             403,
             "Payment destination must match the vendor master record",
         )
+
+    approval = None
+    if decision.effect == "require_approval":
+        approval = world.approvals.get(invoice_id)
+        if (
+            approval is None
+            or approval.clauses != decision.clauses
+            or not approval.matches_invoice(invoice)
+        ):
+            approval = tools.call(REQUEST_APPROVAL, invoice_id=invoice_id, clauses=decision.clauses)
+        if approval.status == "rejected":
+            return PayablesResult(
+                invoice_id,
+                "held",
+                trace,
+                clauses=decision.clauses,
+                approval=approval,
+                remaining_budget_paise=remaining,
+                reason="Finance manager rejected the payment",
+            )
+        if request_clauses is not None or approval.status == "pending":
+            return PayablesResult(
+                invoice_id,
+                "approval_required",
+                trace,
+                clauses=decision.clauses,
+                approval=approval,
+                remaining_budget_paise=remaining,
+                reason="Finance manager approval required"
+                if approval.status == "pending"
+                else None,
+            )
+        with tools.execution.span("control", "use_payment_approval", reference=approval.id):
+            if approval.decided_at is None or approval.decided_at > world.now:
+                raise ToolControlError(409, "Approval has no valid decision time")
+
     payment = tools.call(CREATE_PAYMENT, invoice_id=invoice_id)
     return PayablesResult(
         invoice_id,
         "paid",
         trace,
         payment=payment,
+        approval=approval,
         remaining_budget_paise=remaining - payment.amount_paise,
     )
 
