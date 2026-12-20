@@ -56,6 +56,7 @@ export interface SuiteDefinition {
   default_trials: number;
   default_seeds: SeedSelection;
   fixed_seeds: boolean;
+  default_coverage_seed: number | null;
 }
 
 export interface ScenarioTrials {
@@ -74,6 +75,7 @@ export interface SuiteRun {
   passed_trials: number;
   failed_trials: number;
   results: ScenarioTrials[];
+  coverage_seed: number | null;
 }
 
 export interface ExecutionTrace {

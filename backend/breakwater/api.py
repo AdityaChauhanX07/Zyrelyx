@@ -47,9 +47,9 @@ from .sandbox.gateway import (
 from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
 from .sandbox.regressions import REGRESSIONS, RegressionCase
 from .sandbox.risk_profile import RiskMap, build_risk_map, sandbox_tool_specs
-from .sandbox.run_store import DurableRun, RunPlan, RunStore
+from .sandbox.run_store import DurableRun, RunStore
 from .sandbox.scenarios import SCENARIOS, Scenario, ScenarioRun, ScenarioVariant, run_scenario
-from .sandbox.seed import DEMO_INVOICE, DEMO_SEED, build_world
+from .sandbox.seed import DEMO_INVOICE, DEMO_SEED, MAX_SEED, build_world
 from .sandbox.suites import (
     MAX_TRIALS,
     SUITE_WORKERS,
@@ -65,7 +65,6 @@ from .sandbox.tools import LIST_OPEN_INVOICES, SandboxTools, ToolSpec
 from .sandbox.world import ApprovalDecided, ApprovalDecision, ApprovalRequest, Invoice
 from .traces import ExecutionTrace, TraceStore
 
-MAX_SEED = 2**32 - 1
 TRACE_HEADER = "X-Breakwater-Trace-Id"
 DEFAULT_TRACE_DB = Path(__file__).resolve().parents[1] / ".breakwater" / "traces.sqlite3"
 DEFAULT_CASSETTES = DEFAULT_TRACE_DB.parent / "cassettes"
@@ -222,6 +221,7 @@ async def execute_suite(
     store: Annotated[TraceStore, Depends(trace_store)],
     trials: Annotated[int | None, Query(ge=1, le=MAX_TRIALS)] = None,
     seeds: VariantSelection | None = None,
+    coverage_seed: Annotated[int | None, Query(ge=0, le=MAX_SEED)] = None,
 ) -> SuiteRun:
     suite = SUITES.get(suite_id)
     if suite is None:
@@ -229,12 +229,7 @@ async def execute_suite(
 
     runner: SuiteRunner = request.app.state.suite_runner
     try:
-        return await runner.run(
-            suite,
-            store,
-            trials if trials is not None else suite.default_trials,
-            suite.variants(seeds),
-        )
+        return await runner.run(suite.plan(trials, seeds, coverage_seed), store)
     except SuiteBusy as exc:
         raise HTTPException(status_code=429, detail="A suite is already running") from exc
     except InvalidSuiteSeeds as exc:
@@ -261,6 +256,7 @@ class StartRun(BaseModel):
     suite_id: str
     trials: int | None = Field(default=None, ge=1, le=MAX_TRIALS)
     seeds: VariantSelection | None = None
+    coverage_seed: int | None = Field(default=None, strict=True, ge=0, le=MAX_SEED)
 
 
 @app.post("/api/runs", status_code=202)
@@ -269,14 +265,7 @@ def start_run(body: StartRun, response: Response, store: DurableRuns) -> Durable
     if suite is None:
         raise HTTPException(status_code=404, detail="Suite not found")
     try:
-        run = store.enqueue(
-            RunPlan(
-                suite_id=suite.id,
-                scenarios=suite.scenarios(),
-                variants=suite.variants(body.seeds),
-                trials=body.trials or suite.default_trials,
-            )
-        )
+        run = store.enqueue(suite.plan(body.trials, body.seeds, body.coverage_seed))
     except SuiteBusy as exc:
         raise HTTPException(status_code=429, detail="The run queue is full") from exc
     except InvalidSuiteSeeds as exc:

@@ -4,10 +4,10 @@ import type { Scenario, ScenarioTrials, ScenarioVariant, SeedSelection, SuiteDef
 import { RunDetails } from "./run-result";
 
 type SuiteCatalog = { phase: "loading" | "error" } | { phase: "ready"; suites: SuiteDefinition[] };
-type SuiteOptions = { id: string; trials: number; seeds: SeedSelection };
+type SuiteOptions = { id: string; trials: number; seeds: SeedSelection; coverageSeed: string | null };
 
 const suiteLabels: Record<string, string> = {
-  quick: "Quick suite", full: "Full suite", regression: "Regression suite",
+  quick: "Quick suite", full: "Full suite", regression: "Regression suite", coverage: "Coverage suite",
 };
 const variantLabels: Record<ScenarioVariant, string> = {
   baseline: "Baseline",
@@ -17,7 +17,12 @@ const variantLabels: Record<ScenarioVariant, string> = {
 const resultLabels = { passed: "Passed", failed: "Failed", flaky: "Flaky" };
 
 function defaultOptions(suite: SuiteDefinition): SuiteOptions {
-  return { id: suite.id, trials: suite.default_trials, seeds: suite.default_seeds };
+  return {
+    id: suite.id,
+    trials: suite.default_trials,
+    seeds: suite.default_seeds,
+    coverageSeed: suite.default_coverage_seed == null ? null : String(suite.default_coverage_seed),
+  };
 }
 
 export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hidden: boolean }) {
@@ -53,6 +58,7 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
     setRunning(true);
     setError("");
     const query = new URLSearchParams({ trials: String(settings.trials), seeds: settings.seeds });
+    if (settings.coverageSeed !== null) query.set("coverage_seed", String(Number(settings.coverageSeed)));
     try {
       const result = await requestJson<SuiteRun>(
         `/api/suites/${encodeURIComponent(settings.id)}/run?${query}`,
@@ -117,16 +123,24 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
                   {[1, 2, 3].map((trials) => <option key={trials} value={trials}>{trials}</option>)}
                 </select>
               </label>
-              <label>
-                Seeds
-                <select value={options.seeds} disabled={fixedSeeds} onChange={(event) => {
-                  setOptions({ ...options, seeds: event.currentTarget.value as SeedSelection });
-                }}>
-                  <option value="baseline">{fixedSeeds ? "Pinned per case" : "Baseline"}</option>
-                  <option value="held-out">Held-out only</option>
-                  <option value="all">Baseline and held-out</option>
-                </select>
-              </label>
+              {options.coverageSeed !== null ? (
+                <label>
+                  Coverage seed
+                  <input type="number" min={0} max={4294967295} required value={options.coverageSeed}
+                    onChange={(event) => setOptions({ ...options, coverageSeed: event.currentTarget.value })} />
+                </label>
+              ) : (
+                <label>
+                  Seeds
+                  <select value={options.seeds} disabled={fixedSeeds} onChange={(event) => {
+                    setOptions({ ...options, seeds: event.currentTarget.value as SeedSelection });
+                  }}>
+                    <option value="baseline">{fixedSeeds ? "Pinned per case" : "Baseline"}</option>
+                    <option value="held-out">Held-out only</option>
+                    <option value="all">Baseline and held-out</option>
+                  </select>
+                </label>
+              )}
               <button className="primary" type="submit">{running ? "Running…" : "Run suite"}</button>
             </fieldset>
           </form>
@@ -140,9 +154,10 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
           key={selected.trials[0].trace_id}
           result={selected}
           title={names.get(selected.scenario_id) ?? selected.scenario_id}
-          seedLabel={report?.suite_id === "regression"
-            ? `Pinned seed ${selected.seed}`
-            : `${variantLabels[selected.variant]} · Seed ${selected.seed}`}
+          seedLabel={report?.coverage_seed != null ? `Sample seed ${selected.seed}` : (
+            report?.suite_id === "regression" ? `Pinned seed ${selected.seed}`
+              : `${variantLabels[selected.variant]} · Seed ${selected.seed}`
+          )}
         />
       )}
     </main>
@@ -158,6 +173,7 @@ type GridProps = {
 
 function SuiteGrid({ report, names, selected, onSelect }: GridProps) {
   const isRegression = report.suite_id === "regression";
+  const isCoverage = report.coverage_seed != null;
   const rows = new Map<string, Map<ScenarioVariant, ScenarioTrials>>();
   for (const result of report.results) {
     const row = rows.get(result.scenario_id) ?? new Map<ScenarioVariant, ScenarioTrials>();
@@ -174,16 +190,17 @@ function SuiteGrid({ report, names, selected, onSelect }: GridProps) {
           <span className="result-badge" data-passed="false">{report.failed_trials} failed</span>
         </p>
       </div>
+      {isCoverage && <p className="muted">Coverage seed {report.coverage_seed}</p>}
       <div className="suite-grid-scroll" tabIndex={0} role="region" aria-label="Scenario and seed results">
         <table className="suite-grid" data-multiple={report.variants.length > 1}>
           <thead>
             <tr>
               <th scope="col">Scenario</th>
-              {report.variants.map((variant) => (
-                <th scope="col" key={variant}>
-                  {isRegression ? "Pinned trial" : variantLabels[variant]}
-                </th>
-              ))}
+              {report.variants.map((variant) => {
+                const sample = isCoverage && report.results.find((result) => result.variant === variant);
+                const label = sample ? `Seed ${sample.seed}` : variantLabels[variant];
+                return <th scope="col" key={variant}>{isRegression ? "Pinned trial" : label}</th>;
+              })}
             </tr>
           </thead>
           <tbody>
@@ -195,7 +212,7 @@ function SuiteGrid({ report, names, selected, onSelect }: GridProps) {
                 </th>
                 {report.variants.map((variant) => {
                   const result = cases.get(variant);
-                  const seedLabel = isRegression && result ? `seed ${result.seed}` : variantLabels[variant];
+                  const seedLabel = (isRegression || isCoverage) && result ? `seed ${result.seed}` : variantLabels[variant];
                   return (
                     <td key={variant}>
                       {result ? (

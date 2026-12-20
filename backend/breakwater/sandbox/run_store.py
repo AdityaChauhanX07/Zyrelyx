@@ -5,11 +5,11 @@ from uuid import UUID, uuid4
 from psycopg import Connection
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import TypeAdapter
 
 from ..traces import ExecutionTrace, Span
-from .scenarios import Scenario, ScenarioRun, ScenarioVariant
-from .suites import MAX_TRIALS, SuiteBusy, SuiteRun, summarize_trials
+from .scenarios import ScenarioRun
+from .suites import RunPlan, SuiteBusy, SuiteRun
 
 RunState = Literal["queued", "running", "completed", "failed"]
 TRIAL_PAYLOAD = TypeAdapter(ScenarioRun)
@@ -17,31 +17,6 @@ SPANS = TypeAdapter(list[Span])
 MAX_PENDING_RUNS = 8
 LOCK_NAMESPACE = 19672
 ENQUEUE_LOCK = 3
-
-
-class RunPlan(BaseModel):
-    suite_id: str
-    scenarios: tuple[Scenario, ...] = Field(min_length=1)
-    variants: tuple[ScenarioVariant, ...] = Field(min_length=1)
-    trials: int = Field(ge=1, le=MAX_TRIALS)
-
-    @property
-    def total(self) -> int:
-        return len(self.scenarios) * len(self.variants) * self.trials
-
-    def report(self, outcomes: list[ScenarioRun]) -> SuiteRun:
-        if len(outcomes) != self.total:
-            raise ValueError("The completed suite has a missing trial")
-        batches = iter(outcomes)
-        results = [
-            summarize_trials(scenario, variant, [next(batches) for _ in range(self.trials)])
-            for scenario in self.scenarios
-            for variant in self.variants
-        ]
-        passed = sum(case.passed_trials for case in results)
-        return SuiteRun(
-            self.suite_id, self.trials, self.variants, passed, self.total - passed, results
-        )
 
 
 @dataclass(frozen=True, slots=True)

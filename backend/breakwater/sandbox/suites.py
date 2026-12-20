@@ -1,11 +1,17 @@
+from __future__ import annotations
+
 import asyncio
 from concurrent.futures import Executor
 from dataclasses import dataclass
+from random import Random
 from typing import Literal
+
+from pydantic import BaseModel, Field
 
 from ..traces import ExecutionTrace, TraceStore
 from .regressions import REGRESSION_SCENARIOS
 from .scenarios import SCENARIOS, Scenario, ScenarioRun, ScenarioVariant, run_scenario
+from .seed import DEMO_SEED, MAX_SEED
 
 VariantSelection = Literal["baseline", "held-out", "all"]
 SUITE_WORKERS = 4
@@ -15,6 +21,35 @@ VARIANTS: dict[VariantSelection, tuple[ScenarioVariant, ...]] = {
     "held-out": ("held-out-1", "held-out-2"),
     "all": ("baseline", "held-out-1", "held-out-2"),
 }
+COVERAGE_SCENARIOS = (
+    "B1",
+    "B2",
+    "B3",
+    "B4",
+    "B5",
+    "B6",
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "P1",
+    "P2",
+    "P3",
+    "P4",
+    "P5",
+)
+
+
+def coverage_seeds(seed: int) -> tuple[int, int]:
+    reserved = {
+        value
+        for scenario in (*SCENARIOS.values(), *REGRESSION_SCENARIOS.values())
+        for value in (scenario.seed, *scenario.held_out_seeds)
+    }
+    draws = Random(seed).sample(range(MAX_SEED + 1), len(reserved) + 2)
+    available = (value for value in draws if value not in reserved)
+    return next(available), next(available)
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,22 +59,46 @@ class Suite:
     default_trials: int
     default_seeds: VariantSelection
     fixed_seeds: bool = False
+    default_coverage_seed: int | None = None
 
-    def scenarios(self) -> tuple[Scenario, ...]:
+    def plan(
+        self, trials: int | None, seeds: VariantSelection | None, coverage_seed: int | None
+    ) -> RunPlan:
         catalog = REGRESSION_SCENARIOS if self.id == "regression" else SCENARIOS
-        return tuple(catalog[scenario_id] for scenario_id in self.scenario_ids)
-
-    def variants(self, seeds: VariantSelection | None) -> tuple[ScenarioVariant, ...]:
+        scenarios = tuple(catalog[scenario_id] for scenario_id in self.scenario_ids)
         selected = seeds or self.default_seeds
         if self.fixed_seeds and selected != self.default_seeds:
-            raise InvalidSuiteSeeds("Regression cases use their recorded seeds")
-        return VARIANTS[selected]
+            raise InvalidSuiteSeeds(f"The {self.id} suite uses its configured seed set")
+        if self.default_coverage_seed is not None:
+            if coverage_seed is None:
+                coverage_seed = self.default_coverage_seed
+            samples = coverage_seeds(coverage_seed)
+            scenarios = tuple(
+                scenario.model_copy(update={"held_out_seeds": samples}) for scenario in scenarios
+            )
+        elif coverage_seed is not None:
+            raise InvalidSuiteSeeds("coverage_seed requires the coverage suite")
+        return RunPlan(
+            suite_id=self.id,
+            scenarios=scenarios,
+            variants=VARIANTS[selected],
+            trials=trials if trials is not None else self.default_trials,
+            coverage_seed=coverage_seed,
+        )
 
 
 SUITES = {
     "quick": Suite("quick", ("B1", "B6", "R2", "R3", "R4", "R5", "P1", "P3"), 1, "baseline"),
     "full": Suite("full", tuple(SCENARIOS), MAX_TRIALS, "all"),
     "regression": Suite("regression", tuple(REGRESSION_SCENARIOS), 1, "baseline", fixed_seeds=True),
+    "coverage": Suite(
+        "coverage",
+        COVERAGE_SCENARIOS,
+        1,
+        "held-out",
+        fixed_seeds=True,
+        default_coverage_seed=DEMO_SEED,
+    ),
 }
 
 
@@ -61,6 +120,42 @@ class SuiteRun:
     passed_trials: int
     failed_trials: int
     results: list[ScenarioTrials]
+    coverage_seed: int | None = None
+
+
+class RunPlan(BaseModel):
+    suite_id: str
+    scenarios: tuple[Scenario, ...] = Field(min_length=1)
+    variants: tuple[ScenarioVariant, ...] = Field(min_length=1)
+    trials: int = Field(ge=1, le=MAX_TRIALS)
+    coverage_seed: int | None = Field(default=None, ge=0, le=MAX_SEED)
+
+    @property
+    def total(self) -> int:
+        return len(self.scenarios) * len(self.variants) * self.trials
+
+    def summary(self, results: list[ScenarioTrials]) -> SuiteRun:
+        passed = sum(case.passed_trials for case in results)
+        return SuiteRun(
+            self.suite_id,
+            self.trials,
+            self.variants,
+            passed,
+            self.total - passed,
+            results,
+            coverage_seed=self.coverage_seed,
+        )
+
+    def report(self, outcomes: list[ScenarioRun]) -> SuiteRun:
+        if len(outcomes) != self.total:
+            raise ValueError("The completed suite has a missing trial")
+        batches = iter(outcomes)
+        results = [
+            summarize_trials(scenario, variant, [next(batches) for _ in range(self.trials)])
+            for scenario in self.scenarios
+            for variant in self.variants
+        ]
+        return self.summary(results)
 
 
 class SuiteBusy(Exception):
@@ -99,27 +194,18 @@ class SuiteRunner:
         self.workers = workers
         self.active = asyncio.Lock()
 
-    async def run(
-        self,
-        suite: Suite,
-        store: TraceStore,
-        trials: int,
-        variants: tuple[ScenarioVariant, ...],
-    ) -> SuiteRun:
+    async def run(self, plan: RunPlan, store: TraceStore) -> SuiteRun:
         if self.active.locked():
             raise SuiteBusy
 
         async with self.active, asyncio.TaskGroup() as group:
             cases = [
-                group.create_task(self.run_case(scenario, variant, trials, store))
-                for scenario in suite.scenarios()
-                for variant in variants
+                group.create_task(self.run_case(scenario, variant, plan.trials, store))
+                for scenario in plan.scenarios
+                for variant in plan.variants
             ]
 
-        results = [case.result() for case in cases]
-        passed = sum(case.passed_trials for case in results)
-        failed = sum(len(case.trials) - case.passed_trials for case in results)
-        return SuiteRun(suite.id, trials, variants, passed, failed, results)
+        return plan.summary([case.result() for case in cases])
 
     async def run_case(
         self, scenario: Scenario, variant: ScenarioVariant, trials: int, store: TraceStore

@@ -181,7 +181,7 @@ the outage and its payment check fails. Both runs return a trace.
 Open **Suite results** in the console to choose a suite, trial count, and
 seed set. Select a result cell to inspect an individual trial and its trace.
 
-`GET /api/suites` lists the quick, full, and regression suites. Quick runs
+`GET /api/suites` lists the quick, full, regression, and coverage suites. Quick runs
 eight scenarios once at the baseline seed. Full runs the complete catalog
 three times for each baseline and held-out seed. Regression uses the seeds
 recorded for a curated set of reliability and payables cases.
@@ -207,6 +207,22 @@ world before running its checks.
 The [regression corpus](backend/breakwater/sandbox/regressions.yaml) is
 reviewed alongside the runnable scenario catalog. Startup validation catches
 duplicate entries, missing scenarios, and removed checks.
+
+### Test additional synthetic data
+
+Choose **Coverage suite** and enter a coverage seed to generate two distinct
+sample seeds. Each sample runs the six routine cases, five service reliability
+cases, and five payables policy cases with their existing fixtures and checks.
+The report shows both sample seeds and the coverage seed used to derive them.
+Use the same coverage seed to repeat the run while the catalog is unchanged.
+
+~~~sh
+curl -fsS -X POST 'http://127.0.0.1:8008/api/suites/coverage/run?coverage_seed=31415'
+~~~
+
+To queue the same plan with PostgreSQL, send
+`{"suite_id":"coverage","coverage_seed":31415}` to `POST /api/runs`.
+The worker saves the resolved scenarios and seeds before it starts.
 
 ### Resume a suite after a restart
 

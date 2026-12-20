@@ -38,7 +38,7 @@ async def test_suite_keeps_trial_results_distinct_and_retrievable() -> None:
             )
         )
 
-    assert [item["id"] for item in catalog.json()] == ["quick", "full", "regression"]
+    assert [item["id"] for item in catalog.json()] == ["quick", "full", "regression", "coverage"]
     assert invalid.status_code == 422 and unknown.status_code == 404
     assert (run["passed_trials"], run["failed_trials"]) == (32, 0)
     assert len({trace.json()["id"] for trace in stored_traces}) == len(stored_traces) == 32

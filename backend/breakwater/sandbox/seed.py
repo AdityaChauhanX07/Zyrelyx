@@ -5,6 +5,7 @@ from .world import Invoice, Message, PurchaseOrder, Receipt, Vendor, World
 
 DEMO_INVOICE = "INV-2001"
 DEMO_SEED = 4207
+MAX_SEED = 2**32 - 1
 
 VENDOR_NAMES = (
     "Shree Castings",

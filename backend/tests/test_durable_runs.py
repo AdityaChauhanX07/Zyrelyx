@@ -15,8 +15,9 @@ from psycopg.conninfo import make_conninfo
 
 from breakwater.api import app
 from breakwater.sandbox.durable_runs import RunWorker
-from breakwater.sandbox.run_store import RunPlan, RunStore
+from breakwater.sandbox.run_store import RunStore
 from breakwater.sandbox.scenarios import SCENARIOS
+from breakwater.sandbox.suites import RunPlan
 
 BACKEND = Path(__file__).resolve().parents[1]
 

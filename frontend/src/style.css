@@ -339,7 +339,7 @@ pre {
   color: var(--muted);
   font-size: 0.8rem;
 }
-.suite-options select {
+.suite-options select, .suite-options input {
   min-height: 2.4rem;
   max-width: 100%;
   padding: 0.45rem 0.55rem;
@@ -349,6 +349,7 @@ pre {
   color: var(--ink);
   font: 600 0.85rem system-ui, sans-serif;
 }
+.suite-options input { width: 9rem; }
 .suite-settings > p, .suite-settings > .outline { margin-top: 0.7rem; }
 .suite-message { font-size: 0.85rem; color: var(--muted); }
 .suite-message[role="alert"] { color: #853921; }

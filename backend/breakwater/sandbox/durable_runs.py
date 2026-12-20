@@ -14,8 +14,9 @@ from psycopg import Connection, OperationalError
 from psycopg.rows import TupleRow, dict_row
 
 from ..traces import ExecutionTrace
-from .run_store import LOCK_NAMESPACE, RunPlan, RunStore
+from .run_store import LOCK_NAMESPACE, RunStore
 from .scenarios import run_scenario
+from .suites import RunPlan
 
 logger = logging.getLogger(__name__)
 POLL_SECONDS = 0.5
