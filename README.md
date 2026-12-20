@@ -24,9 +24,11 @@ npm ci
 npm run dev
 ~~~
 
-Open the URL printed by Vite. The first screen checks whether it can reach the
-API. For a separately hosted frontend, set `VITE_API_URL` to the API origin at
-build time and `BREAKWATER_WEB_ORIGIN` to the frontend origin on the API server.
+Open the URL printed by Vite, pick a scenario, and choose **Run scenario**.
+The console shows invoice outcomes, check results, and the saved trace. Open
+**Raw JSON** to inspect the trace payload. For a separately hosted frontend,
+set `VITE_API_URL` to the API origin at build time and
+`BREAKWATER_WEB_ORIGIN` to the frontend origin on the API server.
 
 ## Process a sandbox invoice
 

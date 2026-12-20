@@ -86,7 +86,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Breakwater", lifespan=lifespan)
 if web_origin := getenv("BREAKWATER_WEB_ORIGIN"):
-    app.add_middleware(CORSMiddleware, allow_origins=[web_origin], expose_headers=[TRACE_HEADER])
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[web_origin],
+        allow_methods=["GET", "POST"],
+        expose_headers=[TRACE_HEADER],
+    )
 
 
 def trace_store() -> TraceStore:
