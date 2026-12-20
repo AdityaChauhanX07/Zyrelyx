@@ -50,6 +50,30 @@ schemas, and whether each reads data, writes to the simulated ledger, or
 requests approval. The endpoint is read-only. The invoice runner executes tools
 after validating their arguments and records the calls in order.
 
+## Optional model gateway
+
+The sandbox runner uses no model service. To test text completions separately,
+set `BREAKWATER_MODEL_GATEWAY_TOKEN` and configure one or both providers in
+the API server's environment. Use a private token for the gateway itself.
+
+| Provider | Server environment variables |
+| --- | --- |
+| Groq | `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_RPM`, `GROQ_RPD` |
+| OpenRouter | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_RPM`, `OPENROUTER_RPD` |
+
+Choose a model and positive request limits from your provider account. Use a
+free model if you need to avoid charges. Live calls need outbound HTTPS to
+`api.groq.com` and/or `openrouter.ai`.
+
+Restart the API. Use `/gw/llm/v1` as the client base path, your gateway token
+as the bearer credential, and `agent-default` as the model. This version accepts
+non-streaming text chat at temperature zero. It tries Groq first and falls back
+to OpenRouter when Groq is unavailable or over quota. The response header
+`X-Breakwater-Provider` identifies the provider that answered.
+
+Minute buckets and UTC daily quotas are local to one API process and reset on a
+restart. Keep this gateway private, and use synthetic inputs on the demo.
+
 ## Checks
 
 Run `uv run --locked pytest` from `backend/` and `npm run build` from
