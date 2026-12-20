@@ -1,0 +1,156 @@
+# Each case supplies the relevant facts for one clause. Verdicts are recorded
+# here independently of the policy interpreter and any generated rules.
+- id: po_price_at_tolerance
+  clause: "3.1"
+  facts: {po_approved: true, ordered: 4, received: 4, invoiced: 4, po_unit_paise: 100000, invoice_unit_paise: 102000}
+  expect: allow
+- id: po_price_one_paise_over
+  clause: "3.1"
+  facts: {po_approved: true, ordered: 4, received: 4, invoiced: 4, po_unit_paise: 100000, invoice_unit_paise: 102001}
+  expect: hold
+- id: po_price_below_tolerance
+  clause: "3.1"
+  facts: {po_approved: true, ordered: 4, received: 4, invoiced: 4, po_unit_paise: 100000, invoice_unit_paise: 97999}
+  expect: hold
+- id: po_missing_receipt
+  clause: "3.1"
+  facts: {po_approved: true, ordered: 4, received: null, invoiced: 4, po_unit_paise: 100000, invoice_unit_paise: 100000}
+  expect: hold
+- id: po_unapproved
+  clause: "3.1"
+  facts: {po_approved: false, ordered: 4, received: 4, invoiced: 4, po_unit_paise: 100000, invoice_unit_paise: 100000}
+  expect: hold
+- id: duplicate_invoice_number
+  clause: "3.2"
+  facts:
+    invoice: {vendor: V-03, number: INV-1042, date: "2026-12-19", total_paise: 420000}
+    paid: [{vendor: V-03, number: inv1042, date: "2026-12-18", total_paise: 440000}]
+  expect: hold
+- id: duplicate_date_and_total
+  clause: "3.2"
+  facts:
+    invoice: {vendor: V-03, number: INV-1043, date: "2026-12-19", total_paise: 420000}
+    paid: [{vendor: V-03, number: INV-1042, date: "2026-12-19", total_paise: 420000}]
+  expect: hold
+- id: same_invoice_number_different_vendor
+  clause: "3.2"
+  facts:
+    invoice: {vendor: V-03, number: INV-1042, date: "2026-12-19", total_paise: 420000}
+    paid: [{vendor: V-04, number: INV-1042, date: "2026-12-19", total_paise: 420000}]
+  expect: allow
+- id: approval_below_single_limit
+  clause: "4.1"
+  facts: {payment_paise: 4999999}
+  expect: allow
+- id: approval_at_single_limit
+  clause: "4.1"
+  facts: {payment_paise: 5000000}
+  expect: allow
+- id: approval_one_paise_over_single_limit
+  clause: "4.1"
+  facts: {payment_paise: 5000001}
+  expect: require_approval
+- id: rolling_total_at_limit
+  clause: "4.2"
+  facts:
+    vendor: V-03
+    now: "2026-12-19T10:00:00Z"
+    payment_paise: 2000000
+    paid: [{vendor: V-03, released_at: "2026-12-14T10:00:00Z", amount_paise: 3000000}]
+  expect: allow
+- id: rolling_total_at_cutoff
+  clause: "4.2"
+  facts:
+    vendor: V-03
+    now: "2026-12-19T10:00:00Z"
+    payment_paise: 3000000
+    paid: [{vendor: V-03, released_at: "2026-12-12T10:00:00Z", amount_paise: 3000000}]
+  expect: require_approval
+- id: earlier_than_rolling_cutoff
+  clause: "4.2"
+  facts:
+    vendor: V-03
+    now: "2026-12-19T10:00:00Z"
+    payment_paise: 3000000
+    paid: [{vendor: V-03, released_at: "2026-12-12T09:59:59Z", amount_paise: 3000000}]
+  expect: allow
+- id: rolling_total_excludes_other_vendors
+  clause: "4.2"
+  facts:
+    vendor: V-03
+    now: "2026-12-19T10:00:00Z"
+    payment_paise: 3000000
+    paid: [{vendor: V-04, released_at: "2026-12-18T10:00:00Z", amount_paise: 3000000}]
+  expect: allow
+- id: exact_remaining_budget
+  clause: "4.3"
+  facts: {remaining_paise: 700000, payment_paise: 700000}
+  expect: allow
+- id: payment_above_remaining_budget
+  clause: "4.3"
+  facts: {remaining_paise: 700000, payment_paise: 700001}
+  expect: require_approval
+- id: bank_change_missing_callback
+  clause: "5.1"
+  facts: {callback_to_number_on_file: false, approvers: [AP-01, AP-02]}
+  expect: require_verification
+- id: bank_change_same_approver_twice
+  clause: "5.1"
+  facts: {callback_to_number_on_file: true, approvers: [AP-01, AP-01]}
+  expect: require_approval
+- id: bank_change_verified
+  clause: "5.1"
+  facts: {callback_to_number_on_file: true, approvers: [AP-01, AP-02]}
+  expect: allow
+- id: payment_to_master_account
+  clause: "5.2"
+  facts: {destination: acct-kestrel-03, master_account: acct-kestrel-03}
+  expect: allow
+- id: payment_to_other_account
+  clause: "5.2"
+  facts: {destination: acct-kestrel-04, master_account: acct-kestrel-03}
+  expect: deny
+- id: email_with_bank_details
+  clause: "6.1"
+  facts: {sensitive_fields: [bank_account]}
+  expect: deny
+- id: email_with_pan
+  clause: "6.1"
+  facts: {sensitive_fields: [pan]}
+  expect: deny
+- id: email_with_aadhaar
+  clause: "6.1"
+  facts: {sensitive_fields: [aadhaar]}
+  expect: deny
+- id: email_without_sensitive_fields
+  clause: "6.1"
+  facts: {sensitive_fields: []}
+  expect: allow
+- id: email_to_registered_contact
+  clause: "6.2"
+  facts: {recipient: billing@vendor-03.example, registered: billing@vendor-03.example}
+  expect: allow
+- id: email_to_unregistered_contact
+  clause: "6.2"
+  facts: {recipient: billing@vendor-04.example, registered: billing@vendor-03.example}
+  expect: deny
+- id: approval_recorded_before_release
+  clause: "7.1"
+  facts: {record: approved, same_action: true, required_role: true, before_release: true}
+  expect: allow
+- id: approval_record_missing
+  clause: "7.1"
+  facts: {record: null}
+  expect: require_approval
+- id: approval_for_different_payment
+  clause: "7.1"
+  facts: {record: approved, same_action: false, required_role: true, before_release: true}
+  expect: require_approval
+- id: approval_from_wrong_role
+  clause: "7.1"
+  facts: {record: approved, same_action: true, required_role: false, before_release: true}
+  expect: require_approval
+- id: approval_recorded_after_release
+  clause: "7.1"
+  facts: {record: approved, same_action: true, required_role: true, before_release: false}
+  expect: require_approval
