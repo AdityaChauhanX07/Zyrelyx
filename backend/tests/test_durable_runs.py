@@ -6,7 +6,7 @@ from socket import socket
 from subprocess import STDOUT, Popen
 from sys import executable
 from time import monotonic, sleep
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -14,11 +14,12 @@ from psycopg import Connection, OperationalError, sql
 from psycopg.conninfo import make_conninfo
 
 from breakwater.api import app
-from breakwater.sandbox import run_store
+from breakwater.sandbox import gateway, run_store
 from breakwater.sandbox.durable_runs import RunWorker
 from breakwater.sandbox.run_store import RunStore
 from breakwater.sandbox.scenarios import SCENARIOS
-from breakwater.sandbox.suites import RunPlan
+from breakwater.sandbox.suites import SUITES, RunPlan
+from breakwater.traces import ExecutionTrace, TraceStore
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -123,20 +124,35 @@ def isolated_dsn() -> Iterator[str]:
 
 @pytest.mark.asyncio
 async def test_public_judge_routes_keep_policy_reviews_in_their_sessions(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("BREAKWATER_JUDGE_MODE", "1")
     monkeypatch.delenv("BREAKWATER_POSTGRES_DSN", raising=False)
+    trace_path = tmp_path / "traces.sqlite3"
+    monkeypatch.setenv("BREAKWATER_TRACE_DB", str(trace_path))
+    local_trace = ExecutionTrace()
+    with local_trace.span("tool", "get_invoice"):
+        pass
+    TraceStore(trace_path).save(local_trace)
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
     ):
-        assert (await client.get("/api/judge/status")).json()["live_available"] is False
+        status = await client.get("/api/judge/status")
+        assert status.json()["live_available"] is False
+        assert status.headers["x-content-type-options"] == "nosniff"
+        assert status.headers["x-frame-options"] == "DENY"
+        assert status.headers["referrer-policy"] == "no-referrer"
         assert (await client.post("/api/judge/runs", json={})).status_code == 503
         assert (await client.post("/api/judge/runs", json={"suite_id": "full"})).status_code == 422
         assert (await client.post("/api/runs", json={"suite_id": "full"})).status_code == 404
         assert (await client.post("/api/suites/full/run")).status_code == 404
         assert (await client.post("/gw/tools/create_payment", json={})).status_code == 404
+        assert (await client.get(f"/api/traces/{local_trace.id}")).status_code == 404
+        proposals = await client.get(f"/api/traces/{local_trace.id}/proposals")
+        assert proposals.json()["detail"] == "This route is unavailable in judge mode"
+        missing_media_type = await client.post("/api/sandbox/executions", content=b"{}")
+        assert missing_media_type.status_code == 415
         first = (await client.post("/api/sandbox/executions", json={})).json()
         second = (await client.post("/api/sandbox/executions", json={})).json()
         first_headers = {
@@ -155,6 +171,70 @@ async def test_public_judge_routes_keep_policy_reviews_in_their_sessions(
         ).status_code == 404
         result = await client.post(path, json={"decision": "approved"}, headers=first_headers)
         assert result.status_code == 200 and result.json()["decision"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_public_policy_sessions_have_a_per_address_limit_until_expiry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("BREAKWATER_JUDGE_MODE", "1")
+    monkeypatch.delenv("BREAKWATER_POSTGRES_DSN", raising=False)
+    now = 1000.0
+    monkeypatch.setattr(gateway, "monotonic", lambda: now)
+    path = "/api/sandbox/executions"
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=("192.0.2.10", 1200)),
+            base_url="http://test",
+        ) as first,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=("192.0.2.11", 1201)),
+            base_url="http://test",
+        ) as second,
+    ):
+        limit = gateway.MAX_JUDGE_EXECUTIONS_PER_ADDRESS
+        opened = await asyncio.gather(*(first.post(path, json={}) for _ in range(limit + 1)))
+        assert sorted(response.status_code for response in opened) == [201] * limit + [429]
+        assert (await second.post(path, json={})).status_code == 201
+        now += gateway.EXECUTION_TTL_SECONDS
+        assert (await first.post(path, json={})).status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_public_results_only_resolve_judge_runs(
+    monkeypatch: pytest.MonkeyPatch, isolated_dsn: str
+) -> None:
+    monkeypatch.setenv("BREAKWATER_JUDGE_MODE", "1")
+    monkeypatch.setenv("BREAKWATER_POSTGRES_DSN", isolated_dsn)
+    store = RunStore(isolated_dsn)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        async with asyncio.timeout(20):
+            while not (await client.get("/api/judge/status")).json()["live_available"]:
+                await asyncio.sleep(0.05)
+            public = await client.post("/api/judge/runs", json={})
+            assert public.status_code == 202
+            public_id = UUID(public.json()["id"])
+            private = store.enqueue(SUITES["quick"].plan(1, "baseline", None))
+            while True:
+                private_run = store.load(private.id)
+                if private_run is not None and private_run.result is not None:
+                    break
+                await asyncio.sleep(0.05)
+        private_trace = private_run.result.results[0].trials[0].trace_id
+        assert (await client.get(f"/api/traces/{private_trace}")).status_code == 404
+        assert (await client.get(f"/api/reports/{private.id}")).status_code == 404
+        public_run = store.load(public_id)
+        assert public_run is not None and public_run.result is not None
+        public_trace = public_run.result.results[0].trials[0].trace_id
+        assert (await client.get(f"/api/traces/{public_trace}")).status_code == 200
+        assert (await client.get(f"/api/traces/{public_trace}/spans/0")).status_code == 200
+        assert (
+            await client.get(f"/api/reports/{public_id}", params={"format": "html"})
+        ).status_code == 200
 
 
 @pytest.mark.asyncio

@@ -24,6 +24,7 @@ from .world import World
 
 EXECUTION_TTL_SECONDS = 15 * 60
 MAX_EXECUTIONS = 128
+MAX_JUDGE_EXECUTIONS_PER_ADDRESS = 4
 TOOLS_BY_NAME = {tool.name: tool for tool in TOOL_CATALOG}
 PAYABLES_RESULT = TypeAdapter(PayablesResult)
 
@@ -42,10 +43,22 @@ class ExecutionCapacityReached(Exception):
     pass
 
 
+class JudgeExecutionLimitReached(Exception):
+    pass
+
+
 class SandboxExecution:
-    def __init__(self, world: World, expires_at: float, fault_profile: FaultProfile | None) -> None:
+    def __init__(
+        self,
+        world: World,
+        expires_at: float,
+        fault_profile: FaultProfile | None,
+        *,
+        judge_address: str | None = None,
+    ) -> None:
         self.world = world
         self.expires_at = expires_at
+        self.judge_address = judge_address
         self.lock = Lock()
         self.approval_token = token_urlsafe(32)
         self.policy_reviews: dict[UUID, PolicyReview] = {}
@@ -63,7 +76,13 @@ class SandboxExecutions:
         self.active: dict[UUID, SandboxExecution] = {}
         self.lock = Lock()
 
-    def create(self, seed: int, fault_profile: FaultProfile | None = None) -> tuple[UUID, str]:
+    def create(
+        self,
+        seed: int,
+        fault_profile: FaultProfile | None = None,
+        *,
+        judge_address: str | None = None,
+    ) -> tuple[UUID, str]:
         with self.lock:
             now = monotonic()
             self.active = {
@@ -73,10 +92,19 @@ class SandboxExecutions:
             }
             if len(self.active) >= MAX_EXECUTIONS:
                 raise ExecutionCapacityReached
+            if judge_address is not None:
+                open_sessions = sum(
+                    execution.judge_address == judge_address for execution in self.active.values()
+                )
+                if open_sessions >= MAX_JUDGE_EXECUTIONS_PER_ADDRESS:
+                    raise JudgeExecutionLimitReached
 
             execution_id = uuid4()
             sandbox = SandboxExecution(
-                build_world(seed), now + EXECUTION_TTL_SECONDS, fault_profile
+                build_world(seed),
+                now + EXECUTION_TTL_SECONDS,
+                fault_profile,
+                judge_address=judge_address,
             )
             self.active[execution_id] = sandbox
             return execution_id, sandbox.approval_token

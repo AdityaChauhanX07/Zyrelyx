@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from ipaddress import IPv6Address, ip_address
 from os import getenv
 from pathlib import Path
+from re import compile as compile_regex
 from secrets import compare_digest
 from typing import Annotated, Literal, Self
 from uuid import UUID, uuid4
@@ -53,6 +54,7 @@ from .sandbox.gateway import (
     EXECUTION_TTL_SECONDS,
     TOOLS_BY_NAME,
     ExecutionCapacityReached,
+    JudgeExecutionLimitReached,
     SandboxExecution,
     SandboxExecutions,
     call_tool,
@@ -90,6 +92,20 @@ TRACE_HEADER = "X-Breakwater-Trace-Id"
 DEFAULT_TRACE_DB = Path(__file__).resolve().parents[1] / ".breakwater" / "traces.sqlite3"
 DEFAULT_CASSETTES = DEFAULT_TRACE_DB.parent / "cassettes"
 BUNDLED_CASSETTES = Path(__file__).resolve().parents[2] / "evals" / "cassettes"
+JUDGE_READ_PATHS = {
+    "/",
+    "/judge.html",
+    "/healthz",
+    "/api/judge/status",
+    "/api/scenarios",
+    "/api/policies/reference",
+}
+JUDGE_READ_ROUTE = compile_regex(
+    r"/api/(?:(?:judge/runs|reports|policies/reviews)/[^/]+"
+    r"|traces/[^/]+(?:/findings|/spans/[^/]+)?)"
+)
+JUDGE_WRITE_PATHS = {"/api/judge/runs", "/api/policies/reviews", "/api/sandbox/executions"}
+JUDGE_DECISION_ROUTE = compile_regex(r"/api/policies/reviews/[^/]+/decision")
 
 
 class SandboxRequest(BaseModel):
@@ -144,35 +160,33 @@ app = FastAPI(title="Breakwater", lifespan=lifespan)
 async def judge_routes(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    if getattr(request.app.state, "judge_mode", False):
-        path = request.url.path
-        if request.method in ("GET", "HEAD"):
-            allowed = path in (
-                "/",
-                "/judge.html",
-                "/healthz",
-                "/api/judge/status",
-                "/api/scenarios",
-                "/api/policies/reference",
-            ) or path.startswith(
-                (
-                    "/assets/",
-                    "/api/judge/runs/",
-                    "/api/traces/",
-                    "/api/reports/",
-                    "/api/policies/reviews/",
-                )
-            )
-        else:
-            allowed = request.method == "POST" and (
-                path in ("/api/judge/runs", "/api/policies/reviews", "/api/sandbox/executions")
-                or (path.startswith("/api/policies/reviews/") and path.endswith("/decision"))
-            )
-        if not allowed:
-            return JSONResponse(
-                {"detail": "This route is unavailable in judge mode"}, status_code=404
-            )
-    return await call_next(request)
+    if not getattr(request.app.state, "judge_mode", False):
+        return await call_next(request)
+
+    path = request.url.path
+    if request.method in ("GET", "HEAD"):
+        allowed = (
+            path in JUDGE_READ_PATHS
+            or path.startswith("/assets/")
+            or JUDGE_READ_ROUTE.fullmatch(path) is not None
+        )
+    else:
+        allowed = request.method == "POST" and (
+            path in JUDGE_WRITE_PATHS or JUDGE_DECISION_ROUTE.fullmatch(path) is not None
+        )
+    if not allowed:
+        return JSONResponse({"detail": "This route is unavailable in judge mode"}, status_code=404)
+    if request.method == "POST":
+        # Cross-origin browser writes with this content type require a CORS preflight.
+        media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if media_type != "application/json":
+            return JSONResponse({"detail": "Send an application/json body"}, status_code=415)
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 if web_origin := getenv("BREAKWATER_WEB_ORIGIN"):
@@ -483,14 +497,15 @@ def readiness_report(
     representation: Annotated[Literal["html", "json"], Query(alias="format")] = "json",
     download: bool = False,
 ) -> Response:
-    saved = store.load_report(report_id)
+    judge_only = getattr(request.app.state, "judge_mode", False)
+    saved = None if judge_only else store.load_report(report_id)
     if saved is not None:
         report = READINESS_REPORT.validate_json(saved)
     else:
         if durable is None and durable_run_worker(request) is not None:
             raise HTTPException(status_code=503, detail="The run database is starting")
         try:
-            run = durable.load(report_id) if durable is not None else None
+            run = durable.load(report_id, judge_only=judge_only) if durable is not None else None
         except OperationalError as exc:
             raise HTTPException(status_code=503, detail="The run database is unavailable") from exc
         if run is None:
@@ -538,11 +553,20 @@ class OpenedExecution(BaseModel):
 @app.post("/api/sandbox/executions", status_code=201)
 def open_sandbox_execution(
     body: SandboxExecutionRequest,
+    request: Request,
     response: Response,
     executions: Annotated[SandboxExecutions, Depends(sandbox_executions)],
 ) -> OpenedExecution:
+    address = visitor_address(request) if getattr(request.app.state, "judge_mode", False) else None
     try:
-        sandbox_id, approval_token = executions.create(body.seed, body.fault_profile)
+        sandbox_id, approval_token = executions.create(
+            body.seed, body.fault_profile, judge_address=address
+        )
+    except JudgeExecutionLimitReached as exc:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many active policy sessions for this address. Try again later.",
+        ) from exc
     except ExecutionCapacityReached as exc:
         raise HTTPException(status_code=429, detail="Sandbox execution capacity reached") from exc
     response.headers["Cache-Control"] = "no-store"
@@ -698,10 +722,11 @@ def saved_trace(
     store: Annotated[TraceStore, Depends(trace_store)],
     durable: Annotated[RunStore | None, Depends(durable_run_store)],
 ) -> ExecutionTrace:
-    execution = store.load(execution_id)
+    judge_only = getattr(request.app.state, "judge_mode", False)
+    execution = None if judge_only else store.load(execution_id)
     if execution is None and durable is not None:
         try:
-            execution = durable.load_trace(execution_id)
+            execution = durable.load_trace(execution_id, judge_only=judge_only)
         except OperationalError as exc:
             raise HTTPException(status_code=503, detail="The run database is unavailable") from exc
     if execution is None:

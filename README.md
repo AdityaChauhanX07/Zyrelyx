@@ -71,10 +71,12 @@ address seen by Uvicorn. Behind a reverse proxy, configure
 have separate limits.
 
 **Review policy** holds drafts and approval tokens in the visitor's sandbox
-session. Policy review records decisions for that session. Set
+session. Each client address can have four active sessions, which expire 15
+minutes after opening. Policy review records decisions for that session. Set
 `BREAKWATER_JUDGE_MODE=1` to serve the judge page by default and expose the
-fixed live queue, session-scoped review, and read-only results. The general
-development runners and tool gateway are available in the default local mode.
+fixed live queue, session-scoped review, and read-only results from judge runs.
+Anyone with a judge result link can open it. The general development runners
+and tool gateway are available in the default local mode.
 
 ## Process a sandbox invoice
 

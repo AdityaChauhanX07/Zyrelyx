@@ -173,10 +173,16 @@ class RunStore:
             assert count is not None
             return DurableRun(run_id, plan.suite_id, status, count[0], plan.total)
 
-    def load_trace(self, trace_id: UUID) -> ExecutionTrace | None:
+    def load_trace(self, trace_id: UUID, *, judge_only: bool = False) -> ExecutionTrace | None:
         with self.connect() as connection:
             row = connection.execute(
-                "SELECT spans FROM bw_run_trials WHERE trace_id = %s", (trace_id,)
+                """
+                SELECT spans FROM bw_run_trials WHERE trace_id = %s
+                AND (NOT %s OR EXISTS (
+                    SELECT 1 FROM bw_judge_runs WHERE run_id = bw_run_trials.run_id
+                ))
+                """,
+                (trace_id, judge_only),
             ).fetchone()
         if row is None:
             return None
