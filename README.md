@@ -231,6 +231,12 @@ API server's environment. On startup, the service creates its run tables and
 LangGraph checkpoint tables. The durable worker takes one queued suite at a
 time and saves each trial result and trace in Postgres.
 
+In **Suite results**, choose a suite and select **Run suite**. With PostgreSQL
+configured, the grid fills as the worker saves trials. You can open a finished
+trial's trace while the suite is still running. The run ID stays in the console
+URL, so reloading reopens the same run. Without PostgreSQL, the console shows
+the results when the existing synchronous run finishes.
+
 ~~~sh
 curl -fsS http://127.0.0.1:8008/api/runs \
   -H 'Content-Type: application/json' \
@@ -238,9 +244,10 @@ curl -fsS http://127.0.0.1:8008/api/runs \
 ~~~
 
 The response contains a run ID and a `Location` header for
-`GET /api/runs/{id}`. Poll it to see completed trial counts and the final
-suite report. Retrieve its trace IDs through the usual
-`GET /api/traces/{id}` endpoint. Restart the API with the same database to
+`GET /api/runs/{id}`. Poll it for completed trial counts and the final report.
+Add `?include_progress=true` to include unfinished cells and saved trials
+before the final report is ready. Fetch a saved trial's trace with
+`GET /api/traces/{id}`. Restart the API with the same database to
 resume queued and interrupted work. An interrupted trial starts again from
 its seed, and saved trials keep their results and trace IDs.
 

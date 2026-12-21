@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, requestJson } from "./api";
-import type { Scenario, ScenarioTrials, ScenarioVariant, SeedSelection, SuiteDefinition, SuiteRun } from "./api";
+import { requestJson } from "./api";
+import type { DurableRun, Scenario, ScenarioTrials, ScenarioVariant, SeedSelection, SuiteDefinition, SuiteRun } from "./api";
 import { RunDetails } from "./run-result";
+import { useSuiteRun } from "./suite-run";
 
 type SuiteCatalog = { phase: "loading" | "error" } | { phase: "ready"; suites: SuiteDefinition[] };
 type SuiteOptions = { id: string; trials: number; seeds: SeedSelection; coverageSeed: string | null };
@@ -14,7 +15,12 @@ const variantLabels: Record<ScenarioVariant, string> = {
   "held-out-1": "Held-out 1",
   "held-out-2": "Held-out 2",
 };
-const resultLabels = { passed: "Passed", failed: "Failed", flaky: "Flaky" };
+const resultLabels = { pending: "In progress", passed: "Passed", failed: "Failed", flaky: "Flaky" };
+const runLabels = { queued: "Queued", running: "Running", completed: "Completed", failed: "Stopped" };
+
+function caseKey(result: ScenarioTrials) {
+  return `${result.scenario_id}:${result.variant}`;
+}
 
 function defaultOptions(suite: SuiteDefinition): SuiteOptions {
   return {
@@ -29,11 +35,10 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
   const [catalog, setCatalog] = useState<SuiteCatalog>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [options, setOptions] = useState<SuiteOptions | null>(null);
-  const [report, setReport] = useState<SuiteRun | null>(null);
-  const [selected, setSelected] = useState<ScenarioTrials | null>(null);
-  const [running, setRunning] = useState(false);
-  const [error, setError] = useState("");
-  const activeRun = useRef<AbortController | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const { start, starting, following, durable, report, error } = useSuiteRun();
+  const running = starting || following;
+  const selected = report?.results.find((result) => caseKey(result) === selectedKey) ?? null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -48,34 +53,6 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
       });
     return () => controller.abort();
   }, [attempt]);
-
-  useEffect(() => () => activeRun.current?.abort(), []);
-
-  async function runSuite(settings: SuiteOptions) {
-    activeRun.current?.abort();
-    const controller = new AbortController();
-    activeRun.current = controller;
-    setRunning(true);
-    setError("");
-    const query = new URLSearchParams({ trials: String(settings.trials), seeds: settings.seeds });
-    if (settings.coverageSeed !== null) query.set("coverage_seed", String(Number(settings.coverageSeed)));
-    try {
-      const result = await requestJson<SuiteRun>(
-        `/api/suites/${encodeURIComponent(settings.id)}/run?${query}`,
-        controller.signal, "POST", 60000,
-      );
-      if (controller.signal.aborted) return;
-      setReport(result);
-      setSelected(null);
-    } catch (failure) {
-      if (controller.signal.aborted) return;
-      setError(failure instanceof ApiError && failure.status === 429
-        ? "A suite is already running. Try again when it finishes."
-        : "Could not complete this suite run. Try again.");
-    } finally {
-      if (!controller.signal.aborted) setRunning(false);
-    }
-  }
 
   const names = new Map(scenarios.map((scenario) => [scenario.id, scenario.title]));
   const fixedSeeds = catalog.phase === "ready"
@@ -96,10 +73,17 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
           </>
         )}
         {catalog.phase === "ready" && !options && <p>No suites are available.</p>}
-        {catalog.phase === "ready" && options && (
+        {catalog.phase === "ready" && options && !following && (
           <form onSubmit={(event) => {
             event.preventDefault();
-            if (!running) void runSuite(options);
+            if (running) return;
+            setSelectedKey(null);
+            void start({
+              suite_id: options.id,
+              trials: options.trials,
+              seeds: options.seeds,
+              coverage_seed: options.coverageSeed === null ? undefined : Number(options.coverageSeed),
+            });
           }}>
             <fieldset disabled={running} className="suite-options">
               <label>
@@ -145,10 +129,21 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
             </fieldset>
           </form>
         )}
-        {running && <p className="suite-message" role="status">Running the selected suite…</p>}
+        {durable && <RunProgress run={durable} />}
+        {running && !durable && (
+          <p className="suite-message" role="status">
+            {starting ? "Running the selected suite…" : "Opening saved suite…"}
+          </p>
+        )}
         {error && <p className="suite-message" role="alert">{error}</p>}
       </section>
-      {report && <SuiteGrid report={report} names={names} selected={selected} onSelect={setSelected} />}
+      {report && (
+        <SuiteGrid
+          report={report} names={names} selected={selected}
+          stopped={durable?.status === "failed"}
+          onSelect={(result) => setSelectedKey(caseKey(result))}
+        />
+      )}
       {selected && (
         <TrialInspector
           key={selected.trials[0].trace_id}
@@ -164,14 +159,26 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
   );
 }
 
+function RunProgress({ run }: { run: DurableRun }) {
+  return (
+    <div className="suite-progress">
+      <p className="suite-message" role="status">
+        {suiteLabels[run.suite_id] ?? run.suite_id} · {runLabels[run.status]} · {run.completed_trials} of {run.total_trials} trials complete
+      </p>
+      <progress aria-label="Suite progress" value={run.completed_trials} max={run.total_trials} />
+    </div>
+  );
+}
+
 type GridProps = {
   report: SuiteRun;
   names: Map<string, string>;
   selected: ScenarioTrials | null;
+  stopped: boolean;
   onSelect: (result: ScenarioTrials) => void;
 };
 
-function SuiteGrid({ report, names, selected, onSelect }: GridProps) {
+function SuiteGrid({ report, names, selected, stopped, onSelect }: GridProps) {
   const isRegression = report.suite_id === "regression";
   const isCoverage = report.coverage_seed != null;
   const rows = new Map<string, Map<ScenarioVariant, ScenarioTrials>>();
@@ -213,23 +220,29 @@ function SuiteGrid({ report, names, selected, onSelect }: GridProps) {
                 {report.variants.map((variant) => {
                   const result = cases.get(variant);
                   const seedLabel = (isRegression || isCoverage) && result ? `seed ${result.seed}` : variantLabels[variant];
+                  const pending = result?.status === "pending";
+                  const label = pending && stopped ? "Incomplete" : result && resultLabels[result.status];
+                  const count = pending
+                    ? `${result.trials.length} of ${report.trials_per_variant} trials complete`
+                    : `${result?.passed_trials} of ${report.trials_per_variant} trials passed`;
                   return (
                     <td key={variant}>
-                      {result ? (
+                      {result?.trials.length ? (
                         <button
                           type="button"
                           className="suite-cell"
                           data-status={result.status}
                           aria-pressed={result === selected}
-                          aria-label={`${scenarioId} ${seedLabel}, ${resultLabels[result.status]}, ${result.passed_trials} of ${result.trials.length} trials passed`}
+                          aria-label={`${scenarioId} ${seedLabel}, ${label}, ${count}`}
                           onClick={() => onSelect(result)}
                         >
-                          <strong>{result.passed_trials}/{result.trials.length}</strong>
-                          <span>{resultLabels[result.status]}</span>
+                          <strong>{result.passed_trials}/{report.trials_per_variant}</strong>
+                          <span>{label}</span>
+                          {pending && <span>{result.trials.length} complete</span>}
                           {isRegression && <span>Seed {result.seed}</span>}
                         </button>
                       ) : (
-                        <span className="muted">No result</span>
+                        <span className="muted">{pending ? (stopped ? "Not run" : "Waiting") : "No result"}</span>
                       )}
                     </td>
                   );

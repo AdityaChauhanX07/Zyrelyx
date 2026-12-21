@@ -27,6 +27,7 @@ class DurableRun:
     completed_trials: int
     total_trials: int
     result: SuiteRun | None = None
+    progress: SuiteRun | None = None
 
 
 class RunStore:
@@ -73,7 +74,7 @@ class RunStore:
             )
         return DurableRun(run_id, plan.suite_id, "queued", 0, plan.total)
 
-    def load(self, run_id: UUID) -> DurableRun | None:
+    def load(self, run_id: UUID, *, include_progress: bool = False) -> DurableRun | None:
         with self.connect() as connection:
             row = connection.execute(
                 "SELECT status, plan FROM bw_runs WHERE id = %s", (run_id,)
@@ -82,14 +83,31 @@ class RunStore:
                 return None
             status, data = row
             plan = RunPlan.model_validate(data)
-            if status == "completed":
+            if status == "completed" or include_progress:
                 rows = connection.execute(
-                    "SELECT outcome FROM bw_run_trials WHERE run_id = %s ORDER BY position",
+                    "SELECT position, outcome FROM bw_run_trials WHERE run_id = %s ORDER BY position",
                     (run_id,),
                 ).fetchall()
-                outcomes = [TRIAL_PAYLOAD.validate_python(outcome) for (outcome,) in rows]
-                report = plan.report(outcomes)
-                return DurableRun(run_id, plan.suite_id, status, len(outcomes), plan.total, report)
+                outcomes = {
+                    position: TRIAL_PAYLOAD.validate_python(outcome) for position, outcome in rows
+                }
+                if status == "completed":
+                    return DurableRun(
+                        run_id,
+                        plan.suite_id,
+                        status,
+                        len(outcomes),
+                        plan.total,
+                        result=plan.report(list(outcomes.values())),
+                    )
+                return DurableRun(
+                    run_id,
+                    plan.suite_id,
+                    status,
+                    len(outcomes),
+                    plan.total,
+                    progress=plan.progress(outcomes),
+                )
             count = connection.execute(
                 "SELECT count(*) FROM bw_run_trials WHERE run_id = %s", (run_id,)
             ).fetchone()

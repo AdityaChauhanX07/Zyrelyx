@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import Executor
 from dataclasses import dataclass
+from itertools import product
 from random import Random
 from typing import Literal
 
@@ -107,7 +108,7 @@ class ScenarioTrials:
     scenario_id: str
     variant: ScenarioVariant
     seed: int
-    status: Literal["passed", "failed", "flaky"]
+    status: Literal["pending", "passed", "failed", "flaky"]
     passed_trials: int
     trials: list[ScenarioRun]
 
@@ -141,7 +142,7 @@ class RunPlan(BaseModel):
             self.trials,
             self.variants,
             passed,
-            self.total - passed,
+            sum(len(case.trials) for case in results) - passed,
             results,
             coverage_seed=self.coverage_seed,
         )
@@ -149,12 +150,14 @@ class RunPlan(BaseModel):
     def report(self, outcomes: list[ScenarioRun]) -> SuiteRun:
         if len(outcomes) != self.total:
             raise ValueError("The completed suite has a missing trial")
-        batches = iter(outcomes)
-        results = [
-            summarize_trials(scenario, variant, [next(batches) for _ in range(self.trials)])
-            for scenario in self.scenarios
-            for variant in self.variants
-        ]
+        return self.progress(dict(enumerate(outcomes)))
+
+    def progress(self, outcomes: dict[int, ScenarioRun]) -> SuiteRun:
+        results = []
+        for index, (scenario, variant) in enumerate(product(self.scenarios, self.variants)):
+            start = index * self.trials
+            trials = [outcomes[pos] for pos in range(start, start + self.trials) if pos in outcomes]
+            results.append(summarize_trials(scenario, variant, trials, expected=self.trials))
         return self.summary(results)
 
 
@@ -167,13 +170,19 @@ class InvalidSuiteSeeds(ValueError):
 
 
 def summarize_trials(
-    scenario: Scenario, variant: ScenarioVariant, runs: list[ScenarioRun]
+    scenario: Scenario,
+    variant: ScenarioVariant,
+    runs: list[ScenarioRun],
+    *,
+    expected: int | None = None,
 ) -> ScenarioTrials:
-    if not runs:
+    if not runs and expected is None:
         raise ValueError("A scenario needs at least one completed trial")
     passed = sum(run.passed for run in runs)
-    status: Literal["passed", "failed", "flaky"] = "flaky"
-    if passed == len(runs):
+    status: Literal["pending", "passed", "failed", "flaky"] = "flaky"
+    if expected is not None and len(runs) < expected:
+        status = "pending"
+    elif passed == len(runs):
         status = "passed"
     elif passed == 0:
         status = "failed"

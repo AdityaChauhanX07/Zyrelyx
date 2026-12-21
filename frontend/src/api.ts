@@ -73,7 +73,7 @@ export interface ScenarioTrials {
   scenario_id: string;
   variant: ScenarioVariant;
   seed: number;
-  status: "passed" | "failed" | "flaky";
+  status: "pending" | "passed" | "failed" | "flaky";
   passed_trials: number;
   trials: ScenarioRun[];
 }
@@ -86,6 +86,16 @@ export interface SuiteRun {
   failed_trials: number;
   results: ScenarioTrials[];
   coverage_seed: number | null;
+}
+
+export interface DurableRun {
+  id: string;
+  suite_id: string;
+  status: "queued" | "running" | "completed" | "failed";
+  completed_trials: number;
+  total_trials: number;
+  result: SuiteRun | null;
+  progress: SuiteRun | null;
 }
 
 export interface ExecutionTrace {

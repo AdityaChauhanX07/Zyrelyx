@@ -105,12 +105,19 @@ def test_durable_suite_resumes_after_the_worker_is_killed(
         run_id = response.json()["id"]
         deadline = monotonic() + 12
         while monotonic() < deadline:
-            status = client.get(route).json()
+            status = client.get(route, params={"include_progress": "true"}).json()
             if status["status"] == "running" and status["completed_trials"] > 0:
                 break
             sleep(0.05)
         else:
             pytest.fail(f"The worker never saved a partial run: {status}")
+        progress = status["progress"]
+        assert status["result"] is None
+        assert progress["passed_trials"] + progress["failed_trials"] == status["completed_trials"]
+        assert len(progress["results"]) == status["total_trials"] == 16
+        assert any(case["status"] == "pending" for case in progress["results"])
+        trial_id = progress["results"][0]["trials"][0]["trace_id"]
+        assert client.get(f"/api/traces/{trial_id}").status_code == 200
         initial.kill()
         initial.wait(timeout=5)
 
@@ -147,6 +154,7 @@ def test_durable_suite_resumes_after_the_worker_is_killed(
             for trial in scenario["trials"]
         ]
         assert len(set(traces)) == 16
+        assert traces[0] == trial_id
         for position, trace_id, outcome, spans in saved:
             assert traces[position] == str(trace_id) == outcome["trace_id"]
             assert client.get(f"/api/traces/{trace_id}").json()["spans"] == spans

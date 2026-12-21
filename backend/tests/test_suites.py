@@ -14,7 +14,7 @@ from breakwater.sandbox.scenarios import (
     ScenarioVariant,
     run_scenario,
 )
-from breakwater.sandbox.suites import SUITES, summarize_trials
+from breakwater.sandbox.suites import SUITES, RunPlan, summarize_trials
 from breakwater.traces import ExecutionTrace, TraceStore
 
 
@@ -114,3 +114,25 @@ def test_mixed_results_for_one_scenario_and_seed_are_flaky() -> None:
 
     assert summary.status == "flaky"
     assert summary.passed_trials == 2 and len(summary.trials) == 3
+
+
+def test_progress_keeps_pending_trials_in_their_planned_cells() -> None:
+    routine, outage = SCENARIOS["B1"], SCENARIOS["R5"]
+    plan = RunPlan(
+        suite_id="quick",
+        scenarios=(routine, outage),
+        variants=("baseline", "held-out-1"),
+        trials=2,
+    )
+    ordinary = run_scenario(routine, ExecutionTrace())
+    failed = run_scenario(outage, ExecutionTrace(), "held-out-1", single_attempt=True)
+    progress = plan.progress({0: ordinary, 6: failed})
+
+    assert (progress.passed_trials, progress.failed_trials) == (1, 1)
+    assert [(case.scenario_id, case.variant, case.seed) for case in progress.results] == [
+        (scenario.id, variant, scenario.seed_for(variant))
+        for scenario in plan.scenarios
+        for variant in plan.variants
+    ]
+    assert [case.trials for case in progress.results] == [[ordinary], [], [], [failed]]
+    assert all(case.status == "pending" for case in progress.results)

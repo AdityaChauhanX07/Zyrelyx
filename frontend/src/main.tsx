@@ -19,10 +19,11 @@ const statusLabel = {
 };
 
 function Console() {
-  const [view, setView] = useState<"scenarios" | "suites" | "policies">(() =>
-    new URLSearchParams(location.search).get("view") === "policies" ? "policies" : "scenarios",
-  );
-  const [suiteOpened, setSuiteOpened] = useState(false);
+  const [view, setView] = useState<"scenarios" | "suites" | "policies">(() => {
+    const requestedView = new URLSearchParams(location.search).get("view");
+    return requestedView === "policies" || requestedView === "suites" ? requestedView : "scenarios";
+  });
+  const [suiteOpened, setSuiteOpened] = useState(view === "suites");
   const [policiesOpened, setPoliciesOpened] = useState(view === "policies");
   const [status, setStatus] = useState<keyof typeof statusLabel>("checking");
   const [healthAttempt, setHealthAttempt] = useState(0);

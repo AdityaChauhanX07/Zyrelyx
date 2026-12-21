@@ -313,9 +313,11 @@ def start_run(body: StartRun, response: Response, store: DurableRuns) -> Durable
 
 
 @app.get("/api/runs/{run_id}")
-def run_status(run_id: UUID, response: Response, store: DurableRuns) -> DurableRun:
+def run_status(
+    run_id: UUID, response: Response, store: DurableRuns, include_progress: bool = False
+) -> DurableRun:
     try:
-        run = store.load(run_id)
+        run = store.load(run_id, include_progress=include_progress)
     except OperationalError as exc:
         raise HTTPException(status_code=503, detail="The run database is unavailable") from exc
     if run is None:
