@@ -120,9 +120,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     postgres_dsn = getenv("BREAKWATER_POSTGRES_DSN")
     run_store = RunStore(postgres_dsn) if postgres_dsn else None
     run_worker = RunWorker(run_store) if run_store is not None else None
-    if run_worker is not None:
-        await to_thread(run_worker.setup)
-    app.state.run_store = run_store
+    app.state.run_worker = run_worker
     app.state.judge_mode = getenv("BREAKWATER_JUDGE_MODE") == "1"
     with ThreadPoolExecutor(max_workers=SUITE_WORKERS, thread_name_prefix="suite") as workers:
         async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
@@ -324,14 +322,26 @@ async def execute_suite(
     return replace(run, report_id=report_id)
 
 
+def durable_run_worker(request: Request) -> RunWorker | None:
+    worker: RunWorker | None = getattr(request.app.state, "run_worker", None)
+    return worker
+
+
 def durable_run_store(request: Request) -> RunStore | None:
-    store: RunStore | None = getattr(request.app.state, "run_store", None)
-    return store
+    worker = durable_run_worker(request)
+    return worker.store if worker is not None and worker.ready else None
 
 
-def require_run_store(store: Annotated[RunStore | None, Depends(durable_run_store)]) -> RunStore:
+def require_run_store(
+    request: Request, store: Annotated[RunStore | None, Depends(durable_run_store)]
+) -> RunStore:
     if store is None:
-        raise HTTPException(status_code=503, detail="Durable suite runs are disabled")
+        detail = (
+            "The run database is starting"
+            if durable_run_worker(request) is not None
+            else "Durable suite runs are disabled"
+        )
+        raise HTTPException(status_code=503, detail=detail)
     return store
 
 
@@ -424,7 +434,12 @@ def start_judge_run(
     store: Annotated[RunStore | None, Depends(durable_run_store)],
 ) -> DurableRun:
     if store is None:
-        raise HTTPException(status_code=503, detail="Live judge runs need PostgreSQL")
+        detail = (
+            "The run database is starting"
+            if durable_run_worker(request) is not None
+            else "Live judge runs need PostgreSQL"
+        )
+        raise HTTPException(status_code=503, detail=detail)
     try:
         run = store.enqueue(
             SUITES[body.suite_id].plan(1, "baseline", None), judge_address=visitor_address(request)
@@ -462,6 +477,7 @@ def save_readiness(store: TraceStore, report: ReadinessReport) -> None:
 @app.get("/api/reports/{report_id}", response_model=ReadinessReport)
 def readiness_report(
     report_id: UUID,
+    request: Request,
     store: Annotated[TraceStore, Depends(trace_store)],
     durable: Annotated[RunStore | None, Depends(durable_run_store)],
     representation: Annotated[Literal["html", "json"], Query(alias="format")] = "json",
@@ -471,6 +487,8 @@ def readiness_report(
     if saved is not None:
         report = READINESS_REPORT.validate_json(saved)
     else:
+        if durable is None and durable_run_worker(request) is not None:
+            raise HTTPException(status_code=503, detail="The run database is starting")
         try:
             run = durable.load(report_id) if durable is not None else None
         except OperationalError as exc:
@@ -675,6 +693,7 @@ def sandbox_payables(request: PayablesRequest, execution: TracedExecution) -> Pa
 
 def saved_trace(
     execution_id: UUID,
+    request: Request,
     response: Response,
     store: Annotated[TraceStore, Depends(trace_store)],
     durable: Annotated[RunStore | None, Depends(durable_run_store)],
@@ -686,6 +705,8 @@ def saved_trace(
         except OperationalError as exc:
             raise HTTPException(status_code=503, detail="The run database is unavailable") from exc
     if execution is None:
+        if durable is None and durable_run_worker(request) is not None:
+            raise HTTPException(status_code=503, detail="The run database is starting")
         raise HTTPException(status_code=404, detail="Execution trace not found")
     response.headers["Cache-Control"] = "no-store"
     return execution

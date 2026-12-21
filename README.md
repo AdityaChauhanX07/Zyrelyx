@@ -251,6 +251,11 @@ API server's environment. On startup, the service creates its run tables and
 LangGraph checkpoint tables. The durable worker takes one queued suite at a
 time and saves each trial result and trace in Postgres.
 
+The API and packaged replay page start while PostgreSQL is connecting. If the
+database is unavailable at launch, the worker retries configuration and the
+durable endpoints return HTTP 503 until they are ready. On the judge page,
+**Check availability** refreshes the live-run status after recovery.
+
 In **Suite results**, choose a suite and select **Run suite**. With PostgreSQL
 configured, the grid fills as the worker saves trials. You can open a finished
 trial's trace while the suite is still running. The run ID stays in the console

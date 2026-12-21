@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from psycopg import Connection, sql
+from psycopg import Connection, OperationalError, sql
 from psycopg.conninfo import make_conninfo
 
 from breakwater.api import app
@@ -52,7 +52,7 @@ def api_process(
                 deadline = monotonic() + 12
                 while process.poll() is None and monotonic() < deadline:
                     try:
-                        if client.get("/healthz").is_success:
+                        if client.get("/api/judge/status").json().get("live_available"):
                             break
                     except httpx.TransportError:
                         sleep(0.05)
@@ -76,6 +76,33 @@ async def test_durable_runs_are_optional(monkeypatch: pytest.MonkeyPatch) -> Non
         quick = await client.post("/api/suites/quick/run")
     assert disabled.status_code == 503
     assert quick.json()["passed_trials"] == 8
+
+
+@pytest.mark.asyncio
+async def test_cold_start_keeps_local_runs_available_during_database_outage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unavailable(worker: RunWorker) -> None:
+        raise OperationalError("Postgres temporarily unavailable")
+
+    monkeypatch.setenv("BREAKWATER_POSTGRES_DSN", "postgresql://localhost/breakwater")
+    monkeypatch.setattr(RunWorker, "setup", unavailable)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        assert (await client.get("/healthz")).status_code == 200
+        assert (await client.get("/api/judge/status")).json()["live_available"] is False
+        queued = await client.post("/api/runs", json={"suite_id": "quick"})
+        assert (
+            queued.status_code == 503 and queued.json()["detail"] == "The run database is starting"
+        )
+        saved = await client.get(f"/api/reports/{uuid4()}")
+        assert saved.status_code == 503
+        local = await client.post("/api/suites/quick/run")
+        assert local.status_code == 200 and local.json()["passed_trials"] == 8
+        report = await client.get(f"/api/reports/{local.json()['report_id']}")
+        assert report.status_code == 200
 
 
 @pytest.fixture
@@ -147,6 +174,9 @@ async def test_live_judge_queue_enforces_atomic_hourly_and_daily_limits(
             transport=httpx.ASGITransport(app=app, client=("192.0.2.11", 1201)), base_url=base
         ) as second,
     ):
+        async with asyncio.timeout(10):
+            while not (await first.get("/api/judge/status")).json()["live_available"]:
+                await asyncio.sleep(0.05)
         path = "/api/judge/runs"
         responses = await asyncio.gather(
             *(

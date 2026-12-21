@@ -20,6 +20,7 @@ from .suites import RunPlan
 
 logger = logging.getLogger(__name__)
 POLL_SECONDS = 0.5
+DATABASE_RETRY_SECONDS = 2
 SCHEMA_LOCK = 1
 WORKER_LOCK = 2
 
@@ -36,6 +37,7 @@ class RunWorker:
     def __init__(self, store: RunStore) -> None:
         self.store = store
         self.stopping = Event()
+        self.ready = False
 
     def setup(self) -> None:
         with self.store.connect() as connection:
@@ -58,10 +60,15 @@ class RunWorker:
     async def serve(self) -> None:
         while not self.stopping.is_set():
             try:
+                if not self.ready:
+                    await asyncio.to_thread(self.setup)
+                    self.ready = True
                 if await asyncio.to_thread(self.run_next):
                     continue
             except OperationalError:
-                logger.warning("Postgres connection lost while processing suite runs")
+                logger.warning("Postgres unavailable for durable suite runs")
+                await asyncio.sleep(DATABASE_RETRY_SECONDS)
+                continue
             await asyncio.sleep(POLL_SECONDS)
 
     def run_next(self) -> bool:

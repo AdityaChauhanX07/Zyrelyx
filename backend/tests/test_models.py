@@ -187,8 +187,11 @@ async def test_execution_can_simulate_primary_outage_without_contacting_it(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("primary_status", "primary_outcome"), [(429, "rate_limited"), (503, "http_error")]
+)
 async def test_model_gateway_requires_token_and_routes_configured_alias(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, primary_status: int, primary_outcome: str
 ) -> None:
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
@@ -199,7 +202,7 @@ async def test_model_gateway_requires_token_and_routes_configured_alias(
         httpx.AsyncClient(
             transport=httpx.MockTransport(
                 lambda request: (
-                    httpx.Response(429)
+                    httpx.Response(primary_status)
                     if request.url.host == "api.groq.com"
                     else completion(OPENROUTER.model)
                 )
@@ -220,10 +223,10 @@ async def test_model_gateway_requires_token_and_routes_configured_alias(
     assert routed.status_code == recorded.status_code == 200
     assert routed.headers["X-Breakwater-Provider"] == "openrouter"
     assert [(span["provider"], span["http_status"]) for span in recorded.json()["spans"]] == [
-        ("groq", 429),
+        ("groq", primary_status),
         ("openrouter", 200),
     ]
-    assert [span["outcome"] for span in recorded.json()["spans"]] == ["rate_limited", "ok"]
+    assert [span["outcome"] for span in recorded.json()["spans"]] == [primary_outcome, "ok"]
     assert "Invoice status" not in recorded.text
     assert "Pending approval" not in recorded.text
     assert routed.json()["choices"][0]["message"]["content"] == "Pending approval"
