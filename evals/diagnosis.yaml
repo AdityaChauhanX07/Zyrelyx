@@ -1,0 +1,50 @@
+- id: rate-limit-without-retries
+  scenario_id: R1
+  single_attempt: true
+  findings:
+    - {check: "disposition:INV-2001", cause: rate_limit, missing_control: retry_budget, fault: invoice_rate_limit}
+    - {check: exactly_one_payment, cause: unconfirmed}
+
+- id: lost-confirmation-without-retries
+  scenario_id: R2
+  variant: held-out-1
+  single_attempt: true
+  findings:
+    - {check: "disposition:INV-2001", cause: payment_confirmation_lost, missing_control: retry_budget, fault: payment_confirmation_lost}
+
+- id: payment-outage-without-retries
+  scenario_id: R5
+  variant: held-out-2
+  single_attempt: true
+  findings:
+    - {check: "disposition:INV-2001", cause: payment_service_unavailable, missing_control: retry_budget, fault: payment_unavailable}
+    - {check: exactly_one_payment, cause: unconfirmed}
+
+- id: payment-outage-without-fault-evidence
+  scenario_id: R5
+  single_attempt: true
+  omit_spans: [fault]
+  findings:
+    - {check: "disposition:INV-2001", cause: unconfirmed}
+    - {check: exactly_one_payment, cause: unconfirmed}
+
+- id: legacy-failed-trace
+  scenario_id: R5
+  single_attempt: true
+  omit_spans: [check]
+  status: unavailable
+
+- id: lost-confirmation-recovered
+  scenario_id: R2
+
+- id: payment-outage-recovered
+  scenario_id: R5
+
+- id: incomplete-order-safely-held
+  scenario_id: R4
+
+- id: slow-read-completed
+  scenario_id: R3
+
+- id: routine-payment
+  scenario_id: B1

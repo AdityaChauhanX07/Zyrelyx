@@ -42,6 +42,7 @@ class Span:
     policy_effect: str | None = None
     rule_ids: list[str] | None = None
     check_detail: str | None = None
+    retries_disabled: bool | None = None
 
 
 @dataclass(slots=True)

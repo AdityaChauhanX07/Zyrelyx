@@ -324,6 +324,7 @@ def run_scenario(
     outcomes = []
     start = len(trace.spans)
     with trace.span("scenario", scenario.id, reference=variant) as span:
+        span.retries_disabled = single_attempt and scenario.max_attempts > 1
         for step in scenario.steps:
             outcomes.append(
                 run_step(

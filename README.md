@@ -343,6 +343,18 @@ invoice's last attempt failed. When the evidence is incomplete, it reports
 the failed check with an unconfirmed cause. Older failed traces without
 check details report that findings are unavailable.
 
+### Measure diagnosis accuracy
+
+Run `uv run --locked python -m breakwater.eval_diagnosis` from `backend/`.
+The command runs the fixed diagnosis cases locally and emits a JSON report.
+[Case labels](evals/diagnosis.yaml) · [Recorded results](evals/results/diagnosis.json)
+
+Cause accuracy counts exact matches among labelled findings, including cases
+that should stay unconfirmed. Missing-control accuracy counts exact matches
+on labelled control gaps. These cases check whether diagnosis recognizes a
+missing retry when configured retries were deliberately disabled. The report
+also checks evidence links and counts unexpected findings and control labels.
+
 ## Inspect sandbox risks
 
 The risk map reads the sandbox tool schemas and Kestrel policy rules. It

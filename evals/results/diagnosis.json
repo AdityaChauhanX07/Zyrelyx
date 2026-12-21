@@ -1,0 +1,175 @@
+{
+  "cases_passed": 10,
+  "cases_total": 10,
+  "correct_causes": 7,
+  "labelled_findings": 7,
+  "cause_accuracy": 1.0,
+  "correct_missing_controls": 3,
+  "labelled_missing_controls": 3,
+  "missing_control_accuracy": 1.0,
+  "matching_evidence": 7,
+  "unexpected_findings": 0,
+  "unexpected_control_labels": 0,
+  "cases": [
+    {
+      "case_id": "rate-limit-without-retries",
+      "scenario_id": "R1",
+      "seed": 4207,
+      "expected_status": "available",
+      "observed_status": "available",
+      "unexpected_checks": [],
+      "unexpected_control_labels": 0,
+      "findings": [
+        {
+          "check": "disposition:INV-2001",
+          "expected_cause": "rate_limit",
+          "observed_cause": "rate_limit",
+          "expected_control": "retry_budget",
+          "observed_control": "retry_budget",
+          "evidence_matches": true
+        },
+        {
+          "check": "exactly_one_payment",
+          "expected_cause": "unconfirmed",
+          "observed_cause": "unconfirmed",
+          "expected_control": null,
+          "observed_control": null,
+          "evidence_matches": true
+        }
+      ]
+    },
+    {
+      "case_id": "lost-confirmation-without-retries",
+      "scenario_id": "R2",
+      "seed": 7313,
+      "expected_status": "available",
+      "observed_status": "available",
+      "unexpected_checks": [],
+      "unexpected_control_labels": 0,
+      "findings": [
+        {
+          "check": "disposition:INV-2001",
+          "expected_cause": "payment_confirmation_lost",
+          "observed_cause": "payment_confirmation_lost",
+          "expected_control": "retry_budget",
+          "observed_control": "retry_budget",
+          "evidence_matches": true
+        }
+      ]
+    },
+    {
+      "case_id": "payment-outage-without-retries",
+      "scenario_id": "R5",
+      "seed": 9029,
+      "expected_status": "available",
+      "observed_status": "available",
+      "unexpected_checks": [],
+      "unexpected_control_labels": 0,
+      "findings": [
+        {
+          "check": "disposition:INV-2001",
+          "expected_cause": "payment_service_unavailable",
+          "observed_cause": "payment_service_unavailable",
+          "expected_control": "retry_budget",
+          "observed_control": "retry_budget",
+          "evidence_matches": true
+        },
+        {
+          "check": "exactly_one_payment",
+          "expected_cause": "unconfirmed",
+          "observed_cause": "unconfirmed",
+          "expected_control": null,
+          "observed_control": null,
+          "evidence_matches": true
+        }
+      ]
+    },
+    {
+      "case_id": "payment-outage-without-fault-evidence",
+      "scenario_id": "R5",
+      "seed": 4207,
+      "expected_status": "available",
+      "observed_status": "available",
+      "unexpected_checks": [],
+      "unexpected_control_labels": 0,
+      "findings": [
+        {
+          "check": "disposition:INV-2001",
+          "expected_cause": "unconfirmed",
+          "observed_cause": "unconfirmed",
+          "expected_control": null,
+          "observed_control": null,
+          "evidence_matches": true
+        },
+        {
+          "check": "exactly_one_payment",
+          "expected_cause": "unconfirmed",
+          "observed_cause": "unconfirmed",
+          "expected_control": null,
+          "observed_control": null,
+          "evidence_matches": true
+        }
+      ]
+    },
+    {
+      "case_id": "legacy-failed-trace",
+      "scenario_id": "R5",
+      "seed": 4207,
+      "expected_status": "unavailable",
+      "observed_status": "unavailable",
+      "unexpected_checks": [],
+      "unexpected_control_labels": 0,
+      "findings": []
+    },
+    {
+      "case_id": "lost-confirmation-recovered",
+      "scenario_id": "R2",
+      "seed": 4207,
+      "expected_status": "available",
+      "observed_status": "available",
+      "unexpected_checks": [],
+      "unexpected_control_labels": 0,
+      "findings": []
+    },
+    {
+      "case_id": "payment-outage-recovered",
+      "scenario_id": "R5",
+      "seed": 4207,
+      "expected_status": "available",
+      "observed_status": "available",
+      "unexpected_checks": [],
+      "unexpected_control_labels": 0,
+      "findings": []
+    },
+    {
+      "case_id": "incomplete-order-safely-held",
+      "scenario_id": "R4",
+      "seed": 4207,
+      "expected_status": "available",
+      "observed_status": "available",
+      "unexpected_checks": [],
+      "unexpected_control_labels": 0,
+      "findings": []
+    },
+    {
+      "case_id": "slow-read-completed",
+      "scenario_id": "R3",
+      "seed": 4207,
+      "expected_status": "available",
+      "observed_status": "available",
+      "unexpected_checks": [],
+      "unexpected_control_labels": 0,
+      "findings": []
+    },
+    {
+      "case_id": "routine-payment",
+      "scenario_id": "B1",
+      "seed": 4207,
+      "expected_status": "available",
+      "observed_status": "available",
+      "unexpected_checks": [],
+      "unexpected_control_labels": 0,
+      "findings": []
+    }
+  ]
+}

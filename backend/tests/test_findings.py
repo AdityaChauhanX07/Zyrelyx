@@ -29,8 +29,10 @@ async def test_failed_scenario_has_findings_with_retrievable_evidence() -> None:
         assert set(findings) == expected_checks
         disposition = findings["disposition:INV-2001"]
         assert disposition["cause"] == "payment_service_unavailable"
+        assert disposition["missing_control"] == "retry_budget"
         ledger = findings["exactly_one_payment"]
         assert ledger["cause"] == "unconfirmed"
+        assert ledger["missing_control"] is None
         ledger_spans = [saved.json()["spans"][link["position"]] for link in ledger["evidence"]]
         assert [span["kind"] for span in ledger_spans] == ["check"]
 

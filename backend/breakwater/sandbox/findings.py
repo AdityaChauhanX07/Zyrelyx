@@ -14,6 +14,7 @@ Cause = Literal[
     "step_limit",
     "unconfirmed",
 ]
+MissingControl = Literal["retry_budget"]
 
 TERMINAL_SIGNALS: dict[tuple[SpanKind, str, int], tuple[Cause, str]] = {
     ("fault", "payment_unavailable", 503): (
@@ -69,6 +70,7 @@ class Finding:
     summary: str
     detail: str
     evidence: tuple[EvidenceLink, ...]
+    missing_control: MissingControl | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,17 +123,27 @@ def diagnose_trace(trace: ExecutionTrace) -> TraceFindings:
         if check.kind != "check" or check.outcome != "failed_check" or check.check_detail is None:
             continue
         cause: Cause = "unconfirmed"
+        missing_control: MissingControl | None = None
         summary = "The check failed. The trace does not establish a specific cause."
         related: tuple[int, ...] = ()
         if check.reference is not None and check.name == f"disposition:{check.reference}":
             signal = terminal_signal(trace.spans, check.reference, position)
             if signal is not None:
                 cause, summary, related = signal
+                terminal = trace.spans[related[-1]]
+                if (
+                    scenario.retries_disabled
+                    and terminal.kind == "fault"
+                    and terminal.http_status in (429, 503, 504)
+                ):
+                    missing_control = "retry_budget"
         evidence = tuple(
             EvidenceLink(index, trace.spans[index].name, f"/api/traces/{trace.id}/spans/{index}")
             for index in (*related, position)
         )
-        findings.append(Finding(check.name, cause, summary, check.check_detail, evidence))
+        findings.append(
+            Finding(check.name, cause, summary, check.check_detail, evidence, missing_control)
+        )
 
     if findings or scenario.outcome == "ok":
         return TraceFindings(trace.id, scenario.name, "available", findings)
