@@ -35,3 +35,24 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+  regression:
+    name: Quick suite regression gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Compare quick suite against the reviewed baseline
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          baseline="$GITHUB_WORKSPACE/evals/quick-baseline.json"
+          if [ -n "$BASE_SHA" ]; then
+            baseline="$RUNNER_TEMP/quick-baseline.json"
+            git show "${BASE_SHA}:evals/quick-baseline.json" > "$baseline"
+          fi
+          make ci-regression CI_BASELINE="$baseline"

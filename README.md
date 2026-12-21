@@ -445,6 +445,25 @@ With the optional model gateway settings in place, run
 configured provider. Those calls and their generated cassettes are recorded
 separately from the deterministic suite and the bundled stub replay.
 
+### Quick suite regression gate
+
+Run `make ci-regression` to check the eight quick scenarios against the
+[reviewed baseline](evals/quick-baseline.json). The gate fails on a failed trial,
+a missing baseline scenario or check, or a changed seed. On pull requests,
+GitHub Actions reads the baseline from the base commit and runs the proposed
+code against those expectations.
+
+Require the **Quick suite regression gate** status check in the GitHub branch
+rules to block merges when it fails.
+
+To record added scenarios or checks, regenerate the baseline from a passing
+run and review the diff.
+
+~~~sh
+cd backend
+uv run --locked python -m breakwater.regression_gate --record-baseline ../evals/quick-baseline.json
+~~~
+
 ## Inspect sandbox risks
 
 The risk map reads the sandbox tool schemas and Kestrel policy rules. It
