@@ -100,12 +100,31 @@ export interface ExecutionTrace {
   }[];
 }
 
+export type EvidenceSpan = { position: number; name: string };
+
 export interface TraceFindings {
   status: "available" | "unavailable";
   findings: {
     check: string;
     summary: string;
     detail: string;
-    evidence: { position: number; name: string }[];
+    evidence: EvidenceSpan[];
+    missing_control: "retry_budget" | null;
+  }[];
+}
+
+export interface TraceProposals {
+  proposals: {
+    control: "retry_budget";
+    check: string;
+    parameters: {
+      tool: string;
+      max_attempts: number;
+      honor_retry_after: boolean;
+      initial_backoff_ms: number;
+    };
+    rationale: string;
+    expected_effect: string;
+    evidence: EvidenceSpan[];
   }[];
 }

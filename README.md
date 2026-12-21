@@ -343,6 +343,12 @@ invoice's last attempt failed. When the evidence is incomplete, it reports
 the failed check with an unconfirmed cause. Older failed traces without
 check details report that findings are unavailable.
 
+For a confirmed retry gap, **Control proposals** shows the recommended
+attempt limit, retry timing, expected effect, and links to the trace. The
+proposal restores the scenario's configured retries and stays pending shadow
+verification. Retrieve the same proposal with
+`GET /api/traces/{id}/proposals`.
+
 ### Measure diagnosis accuracy
 
 Run `uv run --locked python -m breakwater.eval_diagnosis` from `backend/`.

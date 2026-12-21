@@ -291,6 +291,18 @@ button:focus-visible, select:focus-visible, summary:focus-visible, pre:focus-vis
   margin-top: 0.65rem;
   font-size: 0.82rem;
 }
+.proposal-settings {
+  display: grid;
+  gap: 0.55rem 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  margin-block: 0.65rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.4rem;
+  background: #edf3ed;
+  font-size: 0.82rem;
+}
+.proposal-settings dt { color: var(--muted); font-size: 0.76rem; }
+.proposal-settings dd { margin-top: 0.2rem; }
 .trace-id { margin-top: 0.4rem; color: var(--muted); overflow-wrap: anywhere; }
 .trace-id + p { margin-top: 0.75rem; }
 .trace-id ~ .outline { margin-top: 0.75rem; }

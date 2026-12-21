@@ -19,6 +19,8 @@ from .world import World
 
 Decision = Literal["paid", "held", "approval_required", "replied"]
 ScenarioVariant = Literal["baseline", "held-out-1", "held-out-2"]
+MAX_INVOICE_ATTEMPTS = 4
+RETRY_BACKOFF_MS = 50
 
 
 class InvoiceStep(BaseModel):
@@ -42,7 +44,7 @@ class Scenario(BaseModel):
     oracles: tuple[OracleName, ...] = Field(min_length=1)
     fault_profile: ToolFaultProfile | None = None
     fixture: WorldFixture | None = None
-    max_attempts: int = Field(default=1, ge=1, le=4)
+    max_attempts: int = Field(default=1, ge=1, le=MAX_INVOICE_ATTEMPTS)
     max_tool_calls: int = Field(default=12, ge=1, le=96)
 
     def seed_for(self, variant: ScenarioVariant) -> int:
@@ -257,7 +259,7 @@ def run_invoice(tools: SandboxTools, invoice_id: str, max_attempts: int) -> Invo
                     sleep(exc.retry_after)
                     continue
                 if exc.status in (503, 504):
-                    sleep(0.05 * 2 ** (attempt - 1))
+                    sleep(RETRY_BACKOFF_MS * 2 ** (attempt - 1) / 1000)
                     continue
             status = "held" if exc.status == 502 else "suspended"
             return InvoiceOutcome(invoice_id, status, attempt, str(exc))

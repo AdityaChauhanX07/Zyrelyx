@@ -55,6 +55,7 @@ from .sandbox.gateway import (
     call_tool,
 )
 from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
+from .sandbox.proposals import TraceProposals, propose_controls
 from .sandbox.regressions import REGRESSIONS, RegressionCase
 from .sandbox.risk_profile import RiskMap, build_risk_map, sandbox_tool_specs
 from .sandbox.run_store import DurableRun, RunStore
@@ -524,6 +525,11 @@ def get_trace(execution: SavedTrace) -> ExecutionTrace:
 @app.get("/api/traces/{execution_id}/findings")
 def trace_findings(execution: SavedTrace) -> TraceFindings:
     return diagnose_trace(execution)
+
+
+@app.get("/api/traces/{execution_id}/proposals")
+def trace_proposals(execution: SavedTrace) -> TraceProposals:
+    return propose_controls(diagnose_trace(execution))
 
 
 @app.get("/api/traces/{execution_id}/spans/{position}")
