@@ -34,6 +34,7 @@ class ShadowReport:
     trials_per_variant: int
     criteria: list[CheckResult]
     cases: list[ShadowComparison]
+    report_id: UUID | None = None
 
 
 def apply_retry_budget(scenario: Scenario, proposal: ControlProposal) -> Scenario:

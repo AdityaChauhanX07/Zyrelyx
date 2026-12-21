@@ -117,6 +117,10 @@ export function ShadowVerification({ traceId, check }: { traceId: string; check:
       {view.phase === "error" && <p className="suite-message" role="alert">{view.message}</p>}
       {report && (
         <>
+          {report.report_id && (
+            <a className="readiness-link" href={apiHref(`/api/reports/${report.report_id}?format=html`)}
+              target="_blank" rel="noreferrer">Readiness report</a>
+          )}
           <ul className="check-list" aria-label="Verification criteria">
             {report.criteria.map((criterion) => (
               <li key={criterion.name}>

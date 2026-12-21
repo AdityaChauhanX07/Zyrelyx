@@ -255,6 +255,30 @@ To reproduce the worker-kill test, set `BREAKWATER_TEST_POSTGRES_DSN` to a
 test database and run `uv run --locked pytest tests/test_durable_runs.py`
 from `backend/`. The test uses a fresh Postgres schema.
 
+## Export a readiness report
+
+Open **Readiness report** from completed suite results or a finished shadow
+verification. The HTML report shows pass rates by scenario family, exact
+seeds, trace links, and any checks still failing. The false-positive rate
+counts routine trials that ended in a hold or an approval request. A shadow
+report compares the before and proposed settings and includes its acceptance
+criteria.
+
+The runner records the active policy rules' SHA-256 and any model providers
+and versions observed in the trial trace. The default suite uses the
+deterministic runner and makes zero model calls. For build provenance, set
+`BREAKWATER_BUILD_REVISION` to the commit at server start. On Render the API
+also reads `RENDER_GIT_COMMIT`. Reports show unavailable metadata for older
+trials or builds without a recorded revision.
+
+The suite or verifier response includes a `report_id`. Fetch its report using
+`GET /api/reports/{id}`, or add `?format=html` for the browser page.
+**Download JSON** saves the same document. To verify the digest, serialize the
+JSON object's `report` field as UTF-8 JSON with sorted keys, compact separators,
+and Unicode preserved, then compare its SHA-256 with the top-level `sha256`.
+Synchronous suite and shadow reports use the local trace database. Reports
+from durable suites are built from the trials saved in PostgreSQL.
+
 ## Optional model gateway
 
 The direct payables endpoint uses no model service. For text completions or

@@ -86,6 +86,7 @@ export interface SuiteRun {
   failed_trials: number;
   results: ScenarioTrials[];
   coverage_seed: number | null;
+  report_id: string | null;
 }
 
 export interface DurableRun {
@@ -146,4 +147,5 @@ export interface ShadowReport {
   trials_per_variant: number;
   criteria: ScenarioRun["checks"];
   cases: { before: ScenarioTrials; after: ScenarioTrials }[];
+  report_id: string | null;
 }

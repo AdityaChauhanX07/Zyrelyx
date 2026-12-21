@@ -123,3 +123,33 @@ class TraceStore:
         if not rows:
             return None
         return ExecutionTrace(execution_id, [Span(**json.loads(payload)) for (payload,) in rows])
+
+    def save_report(self, report_id: UUID, payload: str) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS readiness_reports (
+                    id TEXT PRIMARY KEY,
+                    payload TEXT NOT NULL
+                )
+            """)
+            connection.execute(
+                "INSERT INTO readiness_reports (id, payload) VALUES (?, ?)",
+                (str(report_id), payload),
+            )
+
+    def load_report(self, report_id: UUID) -> str | None:
+        if not self.path.is_file():
+            return None
+        with closing(sqlite3.connect(self.path)) as connection:
+            if (
+                connection.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'readiness_reports'"
+                ).fetchone()
+                is None
+            ):
+                return None
+            row = connection.execute(
+                "SELECT payload FROM readiness_reports WHERE id = ?", (str(report_id),)
+            ).fetchone()
+        return None if row is None else str(row[0])

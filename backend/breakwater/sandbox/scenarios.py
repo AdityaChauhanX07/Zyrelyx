@@ -12,6 +12,7 @@ from .faults import SimulatedToolFailure, ToolFaultProfile, ToolFaultSchedule
 from .invoice_status import reply_to_invoice_inquiry
 from .oracles import CheckResult, OracleName, RunEvidence, check_oracle
 from .payables import process_with_tools
+from .provenance import RunProvenance, trial_provenance
 from .scenario_fixtures import WorldFixture, scenario_world
 from .seed import DEMO_INVOICE, DEMO_SEED
 from .tools import SandboxTools
@@ -241,6 +242,7 @@ class ScenarioRun:
     passed: bool
     invoices: list[InvoiceOutcome]
     checks: list[CheckResult]
+    provenance: RunProvenance | None = None
 
 
 def run_invoice(tools: SandboxTools, invoice_id: str, max_attempts: int) -> InvoiceOutcome:
@@ -371,5 +373,13 @@ def run_scenario(
                         failed.outcome = "failed_check"
                         failed.check_detail = check.detail
     return ScenarioRun(
-        scenario.id, seed, variant, attempt_limit, trace.id, passed, outcomes, checks
+        scenario.id,
+        seed,
+        variant,
+        attempt_limit,
+        trace.id,
+        passed,
+        outcomes,
+        checks,
+        trial_provenance(trace.spans[start:]),
     )

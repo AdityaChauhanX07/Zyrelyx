@@ -1,4 +1,4 @@
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -98,7 +98,7 @@ class RunStore:
                         status,
                         len(outcomes),
                         plan.total,
-                        result=plan.report(list(outcomes.values())),
+                        result=replace(plan.report(list(outcomes.values())), report_id=run_id),
                     )
                 return DurableRun(
                     run_id,

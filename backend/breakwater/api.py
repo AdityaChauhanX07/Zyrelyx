@@ -2,6 +2,7 @@ from asyncio import create_task, to_thread
 from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
+from dataclasses import replace
 from os import getenv
 from pathlib import Path
 from secrets import compare_digest
@@ -11,7 +12,7 @@ from uuid import UUID, uuid4
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg import OperationalError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -35,6 +36,7 @@ from .policy.compiler import (
 )
 from .policy.review import MAX_POLICY_REVIEWS, PolicyReview, PolicyReviewConflict
 from .policy.rules import RuleLintError
+from .readiness_html import render_readiness
 from .sandbox.agent import (
     AgentRun,
     CassetteMismatch,
@@ -56,6 +58,7 @@ from .sandbox.gateway import (
 )
 from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
 from .sandbox.proposals import TraceProposals, propose_controls
+from .sandbox.readiness import READINESS_REPORT, ReadinessReport, shadow_readiness, suite_readiness
 from .sandbox.regressions import REGRESSIONS, RegressionCase
 from .sandbox.risk_profile import RiskMap, build_risk_map, sandbox_tool_specs
 from .sandbox.run_store import DurableRun, RunStore
@@ -265,11 +268,14 @@ async def execute_suite(
 
     runner: SuiteRunner = request.app.state.suite_runner
     try:
-        return await runner.run(suite.plan(trials, seeds, coverage_seed), store)
+        run = await runner.run(suite.plan(trials, seeds, coverage_seed), store)
     except SuiteBusy as exc:
         raise HTTPException(status_code=429, detail="A suite is already running") from exc
     except InvalidSuiteSeeds as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    report_id = uuid4()
+    await to_thread(save_readiness, store, suite_readiness(report_id, run))
+    return replace(run, report_id=report_id)
 
 
 def durable_run_store(request: Request) -> RunStore | None:
@@ -324,6 +330,46 @@ def run_status(
         raise HTTPException(status_code=404, detail="Suite run not found")
     response.headers["Cache-Control"] = "no-store"
     return run
+
+
+def save_readiness(store: TraceStore, report: ReadinessReport) -> None:
+    store.save_report(report.report.id, READINESS_REPORT.dump_json(report).decode())
+
+
+@app.get("/api/reports/{report_id}", response_model=ReadinessReport)
+def readiness_report(
+    report_id: UUID,
+    store: Annotated[TraceStore, Depends(trace_store)],
+    durable: Annotated[RunStore | None, Depends(durable_run_store)],
+    representation: Annotated[Literal["html", "json"], Query(alias="format")] = "json",
+    download: bool = False,
+) -> Response:
+    saved = store.load_report(report_id)
+    if saved is not None:
+        report = READINESS_REPORT.validate_json(saved)
+    else:
+        try:
+            run = durable.load(report_id) if durable is not None else None
+        except OperationalError as exc:
+            raise HTTPException(status_code=503, detail="The run database is unavailable") from exc
+        if run is None:
+            raise HTTPException(status_code=404, detail="Readiness report not found")
+        if run.result is None:
+            raise HTTPException(
+                status_code=409, detail="A completed suite is required for a report"
+            )
+        report = suite_readiness(report_id, run.result)
+
+    headers = {"Cache-Control": "no-store"}
+    if representation == "html":
+        return HTMLResponse(render_readiness(report), headers=headers)
+    if download:
+        headers["Content-Disposition"] = (
+            f'attachment; filename="breakwater-readiness-{report_id}.json"'
+        )
+    return Response(
+        READINESS_REPORT.dump_json(report, indent=2), headers=headers, media_type="application/json"
+    )
 
 
 def sandbox_executions(request: Request) -> SandboxExecutions:
@@ -550,13 +596,16 @@ async def verify_trace_proposal(
 ) -> ShadowReport:
     runner: SuiteRunner = request.app.state.suite_runner
     try:
-        return await verify_proposal(execution, check, trials, runner, store)
+        run = await verify_proposal(execution, check, trials, runner, store)
     except ProposalNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except UnreplayableProposal as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except SuiteBusy as exc:
         raise HTTPException(status_code=429, detail="A suite is already running") from exc
+    report_id = uuid4()
+    await to_thread(save_readiness, store, shadow_readiness(report_id, run))
+    return replace(run, report_id=report_id)
 
 
 @app.get("/api/traces/{execution_id}/spans/{position}")

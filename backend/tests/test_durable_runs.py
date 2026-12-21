@@ -118,6 +118,7 @@ def test_durable_suite_resumes_after_the_worker_is_killed(
         assert any(case["status"] == "pending" for case in progress["results"])
         trial_id = progress["results"][0]["trials"][0]["trace_id"]
         assert client.get(f"/api/traces/{trial_id}").status_code == 200
+        assert client.get(f"/api/reports/{run_id}").status_code == 409
         initial.kill()
         initial.wait(timeout=5)
 
@@ -148,6 +149,10 @@ def test_durable_suite_resumes_after_the_worker_is_killed(
         )
         assert status["completed_trials"] == status["total_trials"] == 16
         assert status["result"]["passed_trials"] == 16
+        assert status["result"]["report_id"] == run_id
+        report = client.get(f"/api/reports/{run_id}")
+        assert report.status_code == 200
+        assert report.json()["report"]["baseline"]["passed_trials"] == 16
         traces = [
             trial["trace_id"]
             for scenario in status["result"]["results"]

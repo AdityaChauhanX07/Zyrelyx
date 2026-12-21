@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { requestJson } from "./api";
+import { apiHref, requestJson } from "./api";
 import type { DurableRun, Scenario, ScenarioTrials, ScenarioVariant, SeedSelection, SuiteDefinition, SuiteRun } from "./api";
 import { RunDetails } from "./run-result";
 import { useSuiteRun } from "./suite-run";
@@ -198,6 +198,10 @@ function SuiteGrid({ report, names, selected, stopped, onSelect }: GridProps) {
         </p>
       </div>
       {isCoverage && <p className="muted">Coverage seed {report.coverage_seed}</p>}
+      {report.report_id && (
+        <a className="readiness-link" href={apiHref(`/api/reports/${report.report_id}?format=html`)}
+          target="_blank" rel="noreferrer">Readiness report</a>
+      )}
       <div className="suite-grid-scroll" tabIndex={0} role="region" aria-label="Scenario and seed results">
         <table className="suite-grid" data-multiple={report.variants.length > 1}>
           <thead>

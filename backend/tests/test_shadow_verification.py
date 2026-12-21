@@ -34,6 +34,16 @@ async def test_verifier_compares_original_and_held_out_seeds_and_saves_traces(
         assert response.status_code == 200, response.text
         assert response.headers["Cache-Control"] == "no-store"
         report = response.json()
+        readiness = await client.get(f"/api/reports/{report['report_id']}")
+        assert readiness.status_code == 200
+        comparison = readiness.json()["report"]
+        assert comparison["source"] == "shadow" and comparison["accepted"]
+        assert (
+            comparison["baseline"]["total_trials"] == comparison["candidate"]["total_trials"] == 96
+        )
+        assert comparison["baseline"]["passed_trials"] == 90
+        assert comparison["candidate"]["passed_trials"] == 96
+        assert comparison["source_trace_id"] == source["trace_id"]
         assert report["trace_id"] == source["trace_id"] and report["source_variant"] == "held-out-1"
         assert report["target_scenario"] == "R5" and report["proposal_check"] == CHECK
         assert report["accepted"] and all(criterion["passed"] for criterion in report["criteria"])

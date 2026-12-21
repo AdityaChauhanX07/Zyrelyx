@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from itertools import product
 from random import Random
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -122,6 +123,7 @@ class SuiteRun:
     failed_trials: int
     results: list[ScenarioTrials]
     coverage_seed: int | None = None
+    report_id: UUID | None = None
 
 
 class RunPlan(BaseModel):
