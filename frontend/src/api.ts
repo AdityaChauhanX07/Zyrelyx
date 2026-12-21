@@ -128,3 +128,12 @@ export interface TraceProposals {
     evidence: EvidenceSpan[];
   }[];
 }
+
+export interface ShadowReport {
+  target_scenario: string;
+  source_variant: ScenarioVariant;
+  accepted: boolean;
+  trials_per_variant: number;
+  criteria: ScenarioRun["checks"];
+  cases: { before: ScenarioTrials; after: ScenarioTrials }[];
+}

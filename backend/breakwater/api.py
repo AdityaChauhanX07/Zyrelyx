@@ -73,6 +73,12 @@ from .sandbox.suites import (
     VariantSelection,
 )
 from .sandbox.tools import LIST_OPEN_INVOICES, SandboxTools, ToolSpec
+from .sandbox.verification import (
+    ProposalNotFound,
+    ShadowReport,
+    UnreplayableProposal,
+    verify_proposal,
+)
 from .sandbox.world import ApprovalDecided, ApprovalDecision, ApprovalRequest, Invoice
 from .traces import ExecutionTrace, Span, TraceStore
 
@@ -530,6 +536,25 @@ def trace_findings(execution: SavedTrace) -> TraceFindings:
 @app.get("/api/traces/{execution_id}/proposals")
 def trace_proposals(execution: SavedTrace) -> TraceProposals:
     return propose_controls(diagnose_trace(execution))
+
+
+@app.post("/api/traces/{execution_id}/proposals/verify")
+async def verify_trace_proposal(
+    execution: SavedTrace,
+    check: Annotated[str, Query(min_length=1, max_length=128)],
+    request: Request,
+    store: Annotated[TraceStore, Depends(trace_store)],
+    trials: Annotated[int, Query(ge=1, le=MAX_TRIALS)] = 1,
+) -> ShadowReport:
+    runner: SuiteRunner = request.app.state.suite_runner
+    try:
+        return await verify_proposal(execution, check, trials, runner, store)
+    except ProposalNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except UnreplayableProposal as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except SuiteBusy as exc:
+        raise HTTPException(status_code=429, detail="A suite is already running") from exc
 
 
 @app.get("/api/traces/{execution_id}/spans/{position}")

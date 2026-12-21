@@ -344,10 +344,23 @@ the failed check with an unconfirmed cause. Older failed traces without
 check details report that findings are unavailable.
 
 For a confirmed retry gap, **Control proposals** shows the recommended
-attempt limit, retry timing, expected effect, and links to the trace. The
-proposal restores the scenario's configured retries and stays pending shadow
-verification. Retrieve the same proposal with
-`GET /api/traces/{id}/proposals`.
+attempt limit, retry timing, expected effect, and links to the trace. Retrieve
+the proposal with `GET /api/traces/{id}/proposals`.
+
+Select **Run shadow verification** to compare the proposed retry limit with the
+original settings in fresh sandbox worlds. It replays the target with the
+original seed and the other configured seeds, then compares every other
+scenario, including routine payments and replies. Verification requires the
+source failure to reproduce, every target trial to pass, and no loss of a
+passing check or routine completion. Both sides save traces for review.
+The verifier reports its decision without changing the running controls.
+
+~~~sh
+curl -fsS -X POST "http://127.0.0.1:8008/api/traces/${trace_id}/proposals/verify?check=disposition%3AINV-2001"
+~~~
+
+The verifier runs one trial per seed by default. Set `trials` to 2 or 3 to
+repeat each comparison. It shares the suite runner's worker pool and capacity.
 
 ### Measure diagnosis accuracy
 

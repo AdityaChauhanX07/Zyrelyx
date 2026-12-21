@@ -303,6 +303,12 @@ button:focus-visible, select:focus-visible, summary:focus-visible, pre:focus-vis
 }
 .proposal-settings dt { color: var(--muted); font-size: 0.76rem; }
 .proposal-settings dd { margin-top: 0.2rem; }
+.shadow-verification { margin-top: 0.9rem; }
+.shadow-table .suite-grid { min-width: 23rem; }
+.shadow-table th, .shadow-table td { vertical-align: top; }
+.shadow-variant, .shadow-traces { display: block; margin-top: 0.3rem; font-size: 0.76rem; }
+.shadow-variant { color: var(--muted); }
+.shadow-traces a { margin-right: 0.5rem; }
 .trace-id { margin-top: 0.4rem; color: var(--muted); overflow-wrap: anywhere; }
 .trace-id + p { margin-top: 0.75rem; }
 .trace-id ~ .outline { margin-top: 0.75rem; }

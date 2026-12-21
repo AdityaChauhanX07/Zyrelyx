@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiHref, requestJson } from "./api";
 import type { EvidenceSpan, ExecutionTrace, ScenarioRun, TraceFindings, TraceProposals } from "./api";
+import { ShadowVerification } from "./shadow-verification";
 
 type TraceView = { phase: "loading" | "error" } | { phase: "ready"; trace: ExecutionTrace };
 type FindingsView = { phase: "loading" | "error" } | { phase: "ready"; report: TraceFindings };
@@ -278,8 +279,8 @@ function RunProposals({ traceId, spans }: TraceContext) {
                   </div>
                   <div><dt>Expected effect</dt><dd>{expected_effect}</dd></div>
                 </dl>
-                <p className="muted">Awaiting shadow verification</p>
                 <EvidenceLinks traceId={traceId} spans={spans} evidence={evidence} />
+                <ShadowVerification traceId={traceId} check={check} />
               </li>
             ))}
           </ul>
