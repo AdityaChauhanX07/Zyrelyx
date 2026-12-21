@@ -425,6 +425,26 @@ on labelled control gaps. These cases check whether diagnosis recognizes a
 missing retry when configured retries were deliberately disabled. The report
 also checks evidence links and counts unexpected findings and control labels.
 
+## Reproduce the evaluation
+
+From the repository root, run `make eval` for a fresh measurement or
+`make eval-replay` to rerun the same cases and compare the results with the
+[recorded reference](evals/results/reference.json). Both commands work without
+provider keys. The runner measures the full suite with three trials per seed,
+the R5 shadow comparison, the labeled diagnosis cases, and the compiler's
+golden and boundary cases. It also processes the seeded invoice selected by
+the bundled stub cassette.
+
+The JSON output under `evals/results/local/` records the UTC time, source
+commit, policy digest, per-seed results, and any failed checks. The command
+also prints the path to its saved traces. Replay compares the measured outcomes
+and seeds. Timing and the current checkout stamp can vary.
+
+With the optional model gateway settings in place, run
+`make eval EVAL_LIVE_MODELS=1` to measure one synthetic invoice selection per
+configured provider. Those calls and their generated cassettes are recorded
+separately from the deterministic suite and the bundled stub replay.
+
 ## Inspect sandbox risks
 
 The risk map reads the sandbox tool schemas and Kestrel policy rules. It
