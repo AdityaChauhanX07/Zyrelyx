@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { requestJson } from "./api";
 import type { Scenario, ScenarioRun, ScenarioVariant } from "./api";
+import { PolicyConsole } from "./policy-console";
 import { decisionLabel, RunDetails, words } from "./run-result";
 import { SuiteConsole } from "./suite-console";
 import "./style.css";
@@ -18,8 +19,11 @@ const statusLabel = {
 };
 
 function Console() {
-  const [view, setView] = useState<"scenarios" | "suites">("scenarios");
+  const [view, setView] = useState<"scenarios" | "suites" | "policies">(() =>
+    new URLSearchParams(location.search).get("view") === "policies" ? "policies" : "scenarios",
+  );
   const [suiteOpened, setSuiteOpened] = useState(false);
+  const [policiesOpened, setPoliciesOpened] = useState(view === "policies");
   const [status, setStatus] = useState<keyof typeof statusLabel>("checking");
   const [healthAttempt, setHealthAttempt] = useState(0);
   const [catalog, setCatalog] = useState<Catalog>({ phase: "loading" });
@@ -124,6 +128,11 @@ function Console() {
             setSuiteOpened(true);
             setView("suites");
           }}>Suite results</button>
+        <button type="button" aria-current={view === "policies" ? "page" : undefined}
+          onClick={() => {
+            setPoliciesOpened(true);
+            setView("policies");
+          }}>Policies</button>
       </nav>
       <main className="workspace" hidden={view !== "scenarios"}>
         <aside className="catalog" aria-labelledby="catalog-title">
@@ -240,6 +249,7 @@ function Console() {
         )}
       </main>
       {suiteOpened && <SuiteConsole scenarios={scenarios} hidden={view !== "suites"} />}
+      {policiesOpened && <PolicyConsole hidden={view !== "policies"} />}
     </>
   );
 }

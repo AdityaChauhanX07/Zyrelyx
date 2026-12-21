@@ -7,12 +7,14 @@ import pytest
 from pytest_asyncio import fixture
 
 from breakwater.api import app
+from breakwater.policy.compiler import REFERENCE_POLICY
 from breakwater.sandbox.oracles import approval_before_payment
 from breakwater.sandbox.payables import process_invoice
 from breakwater.sandbox.seed import DEMO_SEED, build_world
 
 QUEUE = "/api/sandbox/approvals"
 PAY = "/gw/tools/create_payment"
+POLICY_REVIEWS = "/api/policies/reviews"
 
 
 @fixture
@@ -143,3 +145,73 @@ def test_changing_the_approval_scope_requires_a_new_review() -> None:
     assert approval_before_payment(opening, world).passed
     world.payments[invoice.id] = replace(paid.payment, approval_id=first.approval.id)
     assert not approval_before_payment(opening, world).passed
+
+
+@pytest.mark.asyncio
+async def test_policy_review_decisions_are_session_scoped_and_idempotent(
+    client: httpx.AsyncClient,
+) -> None:
+    agent, reviewer = await sandbox_headers(client)
+    _, other_reviewer = await sandbox_headers(client)
+    reference = (await client.get("/api/policies/reference")).json()
+    assert reference == {"document": REFERENCE_POLICY}
+    assert (await client.post(POLICY_REVIEWS, headers=agent, json=reference)).status_code == 403
+
+    created = await client.post(POLICY_REVIEWS, headers=reviewer, json=reference)
+    review = created.json()
+    assert created.status_code == 201 and review["decision"] is None
+    path = f"{POLICY_REVIEWS}/{review['id']}"
+    approve = {"decision": "approved"}
+    assert (await client.get(path, headers=other_reviewer)).status_code == 404
+    assert (await client.get(path, headers=agent)).status_code == 403
+    assert (await client.post(f"{path}/decision", headers=agent, json=approve)).status_code == 403
+
+    first, retry = await asyncio.gather(
+        client.post(f"{path}/decision", headers=reviewer, json=approve),
+        client.post(f"{path}/decision", headers=reviewer, json=approve),
+    )
+    decided = first.json()
+    assert first.status_code == retry.status_code == 200
+    assert decided == retry.json() and decided["decision"] == "approved"
+    assert decided["decided_at"]
+    saved = await client.get(path, headers=reviewer)
+    assert saved.json() == decided and saved.headers["Cache-Control"] == "no-store"
+    repeated = await client.post(POLICY_REVIEWS, headers=reviewer, json=reference)
+    assert repeated.status_code == 200 and repeated.json() == decided
+    conflict = await client.post(
+        f"{path}/decision", headers=reviewer, json={"decision": "rejected"}
+    )
+    assert conflict.status_code == 409
+
+    traces = [
+        r.headers["X-Breakwater-Trace-Id"]
+        for r in (first, retry)
+        if "X-Breakwater-Trace-Id" in r.headers
+    ]
+    assert len(traces) == 1
+    spans = (await client.get(f"/api/traces/{traces[0]}")).json()["spans"]
+    assert [(span["name"], span["policy_effect"], span["reference"]) for span in spans] == [
+        ("review_policy_draft", "approved", review["id"])
+    ]
+
+
+@pytest.mark.asyncio
+async def test_failed_policy_checks_prevent_approval_of_a_revised_draft(
+    client: httpx.AsyncClient,
+) -> None:
+    _, reviewer = await sandbox_headers(client)
+    baseline = (await client.post(POLICY_REVIEWS, headers=reviewer, json={})).json()
+    document = REFERENCE_POLICY.replace("greater than ₹50,000", "greater than ₹60,000")
+    created = await client.post(POLICY_REVIEWS, headers=reviewer, json={"document": document})
+    review = created.json()
+
+    assert created.status_code == 201 and baseline["id"] != review["id"]
+    assert review["draft"]["status"] == "blocked"
+    path = f"{POLICY_REVIEWS}/{review['id']}/decision"
+    blocked = await client.post(path, headers=reviewer, json={"decision": "approved"})
+    assert blocked.status_code == 409
+    rejected = await client.post(path, headers=reviewer, json={"decision": "rejected"})
+    assert rejected.status_code == 200 and rejected.json()["decision"] == "rejected"
+    assert (
+        await client.get(f"{POLICY_REVIEWS}/{baseline['id']}", headers=reviewer)
+    ).json() == baseline

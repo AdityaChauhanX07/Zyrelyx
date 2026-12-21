@@ -5,21 +5,27 @@ export function apiHref(path: string) {
 }
 
 export class ApiError extends Error {
-  constructor(public readonly status: number) {
-    super(`API returned HTTP ${status}`);
+  constructor(public readonly status: number, public readonly detail?: string) {
+    super(detail ?? `API returned HTTP ${status}`);
   }
 }
 
 export async function requestJson<T>(
   path: string, signal: AbortSignal, method: "GET" | "POST" = "GET", timeoutMs = 8000,
+  options?: { body?: unknown; headers?: HeadersInit },
 ): Promise<T> {
+  const headers = new Headers(options?.headers);
+  if (options?.body !== undefined) headers.set("Content-Type", "application/json");
   const response = await fetch(apiHref(path), {
     method,
+    headers,
+    body: JSON.stringify(options?.body),
     signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new ApiError(response.status);
+    const payload = await response.json().catch(() => null) as { detail?: unknown } | null;
+    throw new ApiError(response.status, typeof payload?.detail === "string" ? payload.detail : undefined);
   }
   return response.json() as Promise<T>;
 }

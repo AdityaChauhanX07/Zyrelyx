@@ -6,7 +6,7 @@ from os import getenv
 from pathlib import Path
 from secrets import compare_digest
 from typing import Annotated, Literal, Self
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
@@ -33,6 +33,7 @@ from .policy.compiler import (
     PolicyDraft,
     compile_policy,
 )
+from .policy.review import MAX_POLICY_REVIEWS, PolicyReview, PolicyReviewConflict
 from .policy.rules import RuleLintError
 from .sandbox.agent import (
     AgentRun,
@@ -209,6 +210,11 @@ def compile_policy_draft(body: CompilePolicyRequest) -> PolicyDraft:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@app.get("/api/policies/reference")
+def policy_reference() -> dict[str, str]:
+    return {"document": REFERENCE_POLICY}
+
+
 @app.get("/api/scenarios")
 def scenarios() -> list[Scenario]:
     return list(SCENARIOS.values())
@@ -377,6 +383,61 @@ class ApprovalReview(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     decision: ApprovalDecision
+
+
+@app.post("/api/policies/reviews", status_code=201)
+def create_policy_review(
+    body: CompilePolicyRequest, sandbox: ReviewSandbox, response: Response
+) -> PolicyReview:
+    draft = compile_policy_draft(body)
+    response.headers["Cache-Control"] = "no-store"
+    with sandbox.lock:
+        for existing in sandbox.policy_reviews.values():
+            if existing.draft == draft:
+                response.status_code = 200
+                return existing
+        if len(sandbox.policy_reviews) >= MAX_POLICY_REVIEWS:
+            raise HTTPException(status_code=429, detail="This session has reached its draft limit")
+        review = PolicyReview(uuid4(), draft)
+        sandbox.policy_reviews[review.id] = review
+        return review
+
+
+@app.get("/api/policies/reviews/{review_id}")
+def read_policy_review(review_id: UUID, sandbox: ReviewSandbox, response: Response) -> PolicyReview:
+    with sandbox.lock:
+        review = sandbox.policy_reviews.get(review_id)
+        if review is None:
+            raise HTTPException(status_code=404, detail="Policy review not found")
+        response.headers["Cache-Control"] = "no-store"
+        return review
+
+
+@app.post("/api/policies/reviews/{review_id}/decision")
+def decide_policy_review(
+    review_id: UUID,
+    body: ApprovalReview,
+    sandbox: ReviewSandbox,
+    response: Response,
+    store: Annotated[TraceStore, Depends(trace_store)],
+) -> PolicyReview:
+    with sandbox.lock:
+        current = sandbox.policy_reviews.get(review_id)
+        if current is None:
+            raise HTTPException(status_code=404, detail="Policy review not found")
+        try:
+            decided = current.decide(body.decision)
+        except PolicyReviewConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if decided is not current:
+            execution = ExecutionTrace()
+            with execution.span("policy", "review_policy_draft", reference=str(review_id)) as span:
+                span.policy_effect = body.decision
+            store.save(execution)
+            sandbox.policy_reviews[review_id] = decided
+            response.headers[TRACE_HEADER] = str(execution.id)
+        response.headers["Cache-Control"] = "no-store"
+        return decided
 
 
 @app.post("/api/sandbox/approvals/{approval_id}/decision")

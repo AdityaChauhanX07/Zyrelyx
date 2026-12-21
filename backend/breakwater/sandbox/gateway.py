@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from pydantic import TypeAdapter
 
+from ..policy.review import PolicyReview
 from .controls import ExecutionControls, ToolControlError
 from .faults import TOOL_FAULTS, FaultProfile, ToolFaultSchedule
 from .payables import PayablesResult, process_with_tools
@@ -47,6 +48,7 @@ class SandboxExecution:
         self.expires_at = expires_at
         self.lock = Lock()
         self.approval_token = token_urlsafe(32)
+        self.policy_reviews: dict[UUID, PolicyReview] = {}
         self.controls = ExecutionControls()
         self.fault_profile = fault_profile
         self.tool_faults = (

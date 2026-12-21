@@ -400,6 +400,13 @@ rupees, and rolling window in days within the Kestrel wording. Other wording
 requires review. A failed check marks the draft `blocked`. A passing draft is
 `ready_for_review`, and the runtime continues to use the bundled rules.
 
+Open **Policies** in the console, or visit `/?view=policies`. Compile the
+reference policy or edit its Markdown and compile your changes. Pick a clause
+to compare its expected and actual outcomes, inspect example inputs, and view
+the draft YAML. A sandbox review session holds each compiled draft and its
+approval or rejection for up to 15 minutes. Approval is available only when
+all checks pass and records the review decision for verification.
+
 ## Checks
 
 Run `uv run --locked pytest` from `backend/` and `npm run build` from
