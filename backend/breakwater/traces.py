@@ -85,9 +85,20 @@ class TraceStore:
     def __init__(self, path: Path) -> None:
         self.path = path
 
-    def save(self, trace: ExecutionTrace) -> None:
+    @contextmanager
+    def writer(self) -> Iterator[sqlite3.Connection]:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path)) as connection, connection:
+            # Reserve the writer lock before SQLite can start a read transaction for schema checks.
+            connection.execute("BEGIN IMMEDIATE")
+            yield connection
+
+    def save(self, trace: ExecutionTrace) -> None:
+        rows = [
+            (str(trace.id), position, json.dumps(asdict(span)))
+            for position, span in enumerate(trace.spans)
+        ]
+        with self.writer() as connection:
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS spans (
                     execution_id TEXT NOT NULL,
@@ -97,11 +108,7 @@ class TraceStore:
                 )
                 """)
             connection.executemany(
-                "INSERT INTO spans (execution_id, position, payload) VALUES (?, ?, ?)",
-                (
-                    (str(trace.id), position, json.dumps(asdict(span)))
-                    for position, span in enumerate(trace.spans)
-                ),
+                "INSERT INTO spans (execution_id, position, payload) VALUES (?, ?, ?)", rows
             )
 
     def load(self, execution_id: UUID) -> ExecutionTrace | None:
@@ -125,8 +132,7 @@ class TraceStore:
         return ExecutionTrace(execution_id, [Span(**json.loads(payload)) for (payload,) in rows])
 
     def save_report(self, report_id: UUID, payload: str) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(self.path)) as connection, connection:
+        with self.writer() as connection:
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS readiness_reports (
                     id TEXT PRIMARY KEY,
