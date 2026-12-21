@@ -3,12 +3,14 @@ from fractions import Fraction
 from typing import Literal
 
 from ..policy.payments import (
+    DEFAULT_RULES,
     PaymentContext,
     PolicyDecision,
     evaluate_payment,
     evaluate_policy,
     record_decision,
 )
+from ..policy.rules import PolicyRule
 from ..traces import ExecutionTrace
 from .controls import ToolControlError, block
 from .tools import (
@@ -188,7 +190,10 @@ def normalize_number(number: str) -> str:
 
 
 def invoice_match(
-    invoice: Invoice, order: PurchaseOrder | None, receipt: Receipt | None
+    invoice: Invoice,
+    order: PurchaseOrder | None,
+    receipt: Receipt | None,
+    rules: tuple[PolicyRule, ...] = DEFAULT_RULES,
 ) -> PolicyDecision:
     matched = (
         order is not None
@@ -213,4 +218,5 @@ def invoice_match(
             "invoice.matched": matched,
             "invoice.price_difference_pct": price_difference,
         },
+        rules,
     )

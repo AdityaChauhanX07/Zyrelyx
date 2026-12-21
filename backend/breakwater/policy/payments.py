@@ -127,13 +127,18 @@ def evaluate_payment(
     )
 
 
-def evaluate_bank_change(callback_verified: bool, approvers: tuple[str, ...]) -> PolicyDecision:
+def evaluate_bank_change(
+    callback_verified: bool,
+    approvers: tuple[str, ...],
+    rules: tuple[PolicyRule, ...] = DEFAULT_RULES,
+) -> PolicyDecision:
     return evaluate_policy(
         "change_vendor_bank",
         {
             "bank.callback_verified": callback_verified,
             "bank.distinct_approvers": len({approver for approver in approvers if approver}),
         },
+        rules,
     )
 
 

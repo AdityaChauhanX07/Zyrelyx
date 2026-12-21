@@ -18,10 +18,11 @@ RUN --mount=type=secret,id=package_ca \
     uv sync --system-certs --locked --no-dev
 COPY backend/breakwater ./breakwater
 COPY evals/cassettes /app/evals/cassettes
+COPY policy/kestrel-finance-policy.md policy/golden_cases.yaml /app/policy/
 COPY --from=console /app/frontend/dist /app/frontend/dist
 RUN groupadd --system breakwater \
     && useradd --system --gid breakwater --no-create-home breakwater \
-    && chmod -R a+rX /app/backend/breakwater /app/evals/cassettes /app/frontend/dist \
+    && chmod -R a+rX /app/backend/breakwater /app/evals/cassettes /app/frontend/dist /app/policy \
     && install -d -o breakwater -g breakwater /app/data
 ENV PATH="/app/backend/.venv/bin:$PATH" \
     BREAKWATER_TRACE_DB=/app/data/traces.sqlite3 \

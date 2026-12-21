@@ -9,6 +9,9 @@
 !evals/
 !evals/cassettes/
 !evals/cassettes/*.json
+!policy/
+!policy/kestrel-finance-policy.md
+!policy/golden_cases.yaml
 !frontend/
 !frontend/index.html
 !frontend/package.json

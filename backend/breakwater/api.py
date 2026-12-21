@@ -26,6 +26,14 @@ from .models import (
     NoModelAvailable,
     configured_providers,
 )
+from .policy.compiler import (
+    MAX_POLICY_LENGTH,
+    REFERENCE_POLICY,
+    PolicyCompileError,
+    PolicyDraft,
+    compile_policy,
+)
+from .policy.rules import RuleLintError
 from .sandbox.agent import (
     AgentRun,
     CassetteMismatch,
@@ -185,6 +193,20 @@ def sandbox_tools(include_workflow: bool = False) -> list[ToolSpec]:
 @app.get("/api/sandbox/risk-map")
 def sandbox_risk_map() -> RiskMap:
     return build_risk_map()
+
+
+class CompilePolicyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document: str | None = Field(default=None, min_length=1, max_length=MAX_POLICY_LENGTH)
+
+
+@app.post("/api/policies/compile")
+def compile_policy_draft(body: CompilePolicyRequest) -> PolicyDraft:
+    try:
+        return compile_policy(body.document if body.document is not None else REFERENCE_POLICY)
+    except (PolicyCompileError, RuleLintError, ValidationError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/api/scenarios")

@@ -383,6 +383,23 @@ exact ratio, and the seven-day payment window includes its cutoff. The linter
 checks fields against their target and rejects conflicting and impossible
 predicates.
 
+### Compile a policy draft
+
+Send an empty request body object to compile the bundled Kestrel policy, or
+send its Markdown in the `document` field to check a draft.
+
+~~~sh
+curl -fsS http://127.0.0.1:8008/api/policies/compile \
+  -H 'Content-Type: application/json' -d '{}'
+~~~
+
+The compiler links each numbered clause to draft YAML, checks boundary values,
+and compares the resulting decisions against the handwritten golden cases.
+It supports edits to the whole-percent price tolerance, payment thresholds in
+rupees, and rolling window in days within the Kestrel wording. Other wording
+requires review. A failed check marks the draft `blocked`. A passing draft is
+`ready_for_review`, and the runtime continues to use the bundled rules.
+
 ## Checks
 
 Run `uv run --locked pytest` from `backend/` and `npm run build` from
