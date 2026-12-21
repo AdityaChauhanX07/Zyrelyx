@@ -4,7 +4,7 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN --mount=type=secret,id=package_ca \
     if [ -f /run/secrets/package_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/package_ca; fi; \
     npm ci --no-audit --no-fund
-COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts ./
+COPY frontend/index.html frontend/judge.html frontend/tsconfig.json frontend/vite.config.ts ./
 COPY frontend/src ./src
 RUN npm run build
 

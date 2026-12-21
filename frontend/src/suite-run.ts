@@ -14,15 +14,15 @@ function durableDisabled(error: unknown) {
     && error.detail === "Durable suite runs are disabled";
 }
 
-function rememberRun(id: string | null) {
+function rememberRun(id: string | null, mode: "suite" | "judge") {
   const url = new URL(location.href);
-  url.searchParams.set("view", "suites");
+  if (mode === "suite") url.searchParams.set("view", "suites");
   if (id) url.searchParams.set("run", id);
   else url.searchParams.delete("run");
   history.replaceState(history.state, "", url);
 }
 
-export function useSuiteRun() {
+export function useSuiteRun(mode: "suite" | "judge" = "suite") {
   const [runId, setRunId] = useState(() => new URLSearchParams(location.search).get("run") || null);
   const [durable, setDurable] = useState<DurableRun | null>(null);
   const [localReport, setLocalReport] = useState<SuiteRun | null>(null);
@@ -30,6 +30,7 @@ export function useSuiteRun() {
   const [startError, setStartError] = useState("");
   const [pollError, setPollError] = useState<{ message: string; retrying: boolean } | null>(null);
   const request = useRef<AbortController | null>(null);
+  const runsPath = mode === "judge" ? "/api/judge/runs" : "/api/runs";
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -38,7 +39,7 @@ export function useSuiteRun() {
     const controller = new AbortController();
     const { signal } = controller;
     let timer: number | undefined;
-    const path = `/api/runs/${encodeURIComponent(runId)}?include_progress=true`;
+    const path = `${runsPath}/${encodeURIComponent(runId)}?include_progress=true`;
 
     async function poll() {
       try {
@@ -67,7 +68,7 @@ export function useSuiteRun() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [runId]);
+  }, [runId, runsPath]);
 
   async function start(settings: SuiteRequest) {
     if (request.current) return;
@@ -77,14 +78,16 @@ export function useSuiteRun() {
     setStarting(true);
     setStartError("");
     try {
-      const queued = await requestJson<DurableRun>("/api/runs", signal, "POST", 8000, { body: settings })
+      const queued = await requestJson<DurableRun>(runsPath, signal, "POST", 8000, {
+        body: mode === "suite" ? settings : { suite_id: settings.suite_id },
+      })
         .catch((error: unknown) => {
-          if (durableDisabled(error)) return null;
+          if (mode === "suite" && durableDisabled(error)) return null;
           throw error;
         });
       if (signal.aborted) return;
       if (queued) {
-        rememberRun(queued.id);
+        rememberRun(queued.id, mode);
         setRunId(queued.id);
         setDurable(queued);
         setLocalReport(null);
@@ -96,7 +99,7 @@ export function useSuiteRun() {
           `/api/suites/${encodeURIComponent(settings.suite_id)}/run?${query}`, signal, "POST", 60000,
         );
         if (signal.aborted) return;
-        rememberRun(null);
+        rememberRun(null, mode);
         setRunId(null);
         setDurable(null);
         setLocalReport(report);

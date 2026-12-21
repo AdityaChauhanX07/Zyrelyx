@@ -32,10 +32,12 @@ function spanAnchor(traceId: string, position: number) {
 interface RunResultProps {
   result: ScenarioRun;
   trace: TraceView;
-  retryTrace: () => void;
+  retryTrace?: () => void;
+  recordedFindings?: TraceFindings;
+  showProposals?: boolean;
 }
 
-export function RunDetails({ result }: { result: ScenarioRun }) {
+export function RunDetails({ result, showProposals }: { result: ScenarioRun; showProposals?: boolean }) {
   const [trace, setTrace] = useState<TraceView>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -55,6 +57,7 @@ export function RunDetails({ result }: { result: ScenarioRun }) {
     <RunResult
       result={result}
       trace={trace}
+      showProposals={showProposals}
       retryTrace={() => {
         setTrace({ phase: "loading" });
         setAttempt((current) => current + 1);
@@ -63,7 +66,13 @@ export function RunDetails({ result }: { result: ScenarioRun }) {
   );
 }
 
-function RunResult({ result, trace, retryTrace }: RunResultProps) {
+export function RecordedRunDetails({
+  result, trace, findings,
+}: { result: ScenarioRun; trace: ExecutionTrace; findings?: TraceFindings }) {
+  return <RunResult result={result} trace={{ phase: "ready", trace }} recordedFindings={findings} />;
+}
+
+function RunResult({ result, trace, retryTrace, recordedFindings, showProposals = true }: RunResultProps) {
   const passing = result.checks.filter((check) => check.passed).length;
   return (
     <>
@@ -105,7 +114,8 @@ function RunResult({ result, trace, retryTrace }: RunResultProps) {
         </ul>
       </section>
       {!result.passed && (
-        <RunFindings traceId={result.trace_id} spans={trace.phase === "ready" ? trace.trace.spans : []} />
+        <RunFindings traceId={result.trace_id} recorded={recordedFindings} showProposals={showProposals}
+          spans={trace.phase === "ready" ? trace.trace.spans : []} />
       )}
       <section className="panel" aria-labelledby="trace-title">
         <div className="panel-heading">
@@ -176,11 +186,16 @@ function EvidenceLinks({ traceId, spans, evidence }: TraceContext & { evidence: 
   );
 }
 
-function RunFindings({ traceId, spans }: TraceContext) {
-  const [view, setView] = useState<FindingsView>({ phase: "loading" });
+function RunFindings({ traceId, spans, recorded, showProposals }: TraceContext & {
+  recorded?: TraceFindings; showProposals: boolean;
+}) {
+  const [view, setView] = useState<FindingsView>(
+    () => recorded ? { phase: "ready", report: recorded } : { phase: "loading" },
+  );
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (recorded) return;
     const controller = new AbortController();
     void requestJson<TraceFindings>(`/api/traces/${traceId}/findings`, controller.signal)
       .then((report) => {
@@ -190,7 +205,7 @@ function RunFindings({ traceId, spans }: TraceContext) {
         if (!controller.signal.aborted) setView({ phase: "error" });
       });
     return () => controller.abort();
-  }, [traceId, attempt]);
+  }, [traceId, attempt, recorded]);
 
   const findings = view.phase === "ready" ? view.report.findings : [];
 
@@ -226,7 +241,7 @@ function RunFindings({ traceId, spans }: TraceContext) {
           </ul>
         )}
       </section>
-      {findings.some((finding) => finding.missing_control) && (
+      {showProposals && !recorded && findings.some((finding) => finding.missing_control) && (
         <RunProposals traceId={traceId} spans={spans} />
       )}
     </>

@@ -35,10 +35,8 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
   const [catalog, setCatalog] = useState<SuiteCatalog>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [options, setOptions] = useState<SuiteOptions | null>(null);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const { start, starting, following, durable, report, error } = useSuiteRun();
   const running = starting || following;
-  const selected = report?.results.find((result) => caseKey(result) === selectedKey) ?? null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -54,7 +52,6 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
     return () => controller.abort();
   }, [attempt]);
 
-  const names = new Map(scenarios.map((scenario) => [scenario.id, scenario.title]));
   const fixedSeeds = catalog.phase === "ready"
     && catalog.suites.find((suite) => suite.id === options?.id)?.fixed_seeds;
 
@@ -77,7 +74,6 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
           <form onSubmit={(event) => {
             event.preventDefault();
             if (running) return;
-            setSelectedKey(null);
             void start({
               suite_id: options.id,
               trials: options.trials,
@@ -138,28 +134,42 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
         {error && <p className="suite-message" role="alert">{error}</p>}
       </section>
       {report && (
-        <SuiteGrid
-          report={report} names={names} selected={selected}
-          stopped={durable?.status === "failed"}
-          onSelect={(result) => setSelectedKey(caseKey(result))}
-        />
-      )}
-      {selected && (
-        <TrialInspector
-          key={selected.trials[0].trace_id}
-          result={selected}
-          title={names.get(selected.scenario_id) ?? selected.scenario_id}
-          seedLabel={report?.coverage_seed != null ? `Sample seed ${selected.seed}` : (
-            report?.suite_id === "regression" ? `Pinned seed ${selected.seed}`
-              : `${variantLabels[selected.variant]} · Seed ${selected.seed}`
-          )}
+        <SuiteResults
+          key={durable?.id ?? report.report_id ?? report.suite_id}
+          report={report} scenarios={scenarios} stopped={durable?.status === "failed"}
         />
       )}
     </main>
   );
 }
 
-function RunProgress({ run }: { run: DurableRun }) {
+export function SuiteResults({
+  report, scenarios, stopped, showProposals = true,
+}: { report: SuiteRun; scenarios: Scenario[]; stopped: boolean; showProposals?: boolean }) {
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const selected = report.results.find((result) => caseKey(result) === selectedKey);
+  const names = new Map(scenarios.map((scenario) => [scenario.id, scenario.title]));
+  return (
+    <>
+      <SuiteGrid report={report} names={names} selected={selected ?? null} stopped={stopped}
+        onSelect={(result) => setSelectedKey(caseKey(result))} />
+      {selected && (
+        <TrialInspector
+          key={selected.trials[0].trace_id}
+          result={selected}
+          showProposals={showProposals}
+          title={names.get(selected.scenario_id) ?? selected.scenario_id}
+          seedLabel={report.coverage_seed != null ? `Sample seed ${selected.seed}` : (
+            report.suite_id === "regression" ? `Pinned seed ${selected.seed}`
+              : `${variantLabels[selected.variant]} · Seed ${selected.seed}`
+          )}
+        />
+      )}
+    </>
+  );
+}
+
+export function RunProgress({ run }: { run: DurableRun }) {
   return (
     <div className="suite-progress">
       <p className="suite-message" role="status">
@@ -260,7 +270,9 @@ function SuiteGrid({ report, names, selected, stopped, onSelect }: GridProps) {
   );
 }
 
-function TrialInspector({ result, title, seedLabel }: { result: ScenarioTrials; title: string; seedLabel: string }) {
+function TrialInspector({ result, title, seedLabel, showProposals }: {
+  result: ScenarioTrials; title: string; seedLabel: string; showProposals: boolean;
+}) {
   const [trialIndex, setTrialIndex] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const trial = result.trials[trialIndex];
@@ -289,7 +301,7 @@ function TrialInspector({ result, title, seedLabel }: { result: ScenarioTrials; 
           ))}
         </div>
       </section>
-      <RunDetails key={trial.trace_id} result={trial} />
+      <RunDetails key={trial.trace_id} result={trial} showProposals={showProposals} />
     </div>
   );
 }

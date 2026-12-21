@@ -1,8 +1,9 @@
 from asyncio import create_task, to_thread
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from ipaddress import IPv6Address, ip_address
 from os import getenv
 from pathlib import Path
 from secrets import compare_digest
@@ -12,7 +13,7 @@ from uuid import UUID, uuid4
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg import OperationalError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -61,7 +62,7 @@ from .sandbox.proposals import TraceProposals, propose_controls
 from .sandbox.readiness import READINESS_REPORT, ReadinessReport, shadow_readiness, suite_readiness
 from .sandbox.regressions import REGRESSIONS, RegressionCase
 from .sandbox.risk_profile import RiskMap, build_risk_map, sandbox_tool_specs
-from .sandbox.run_store import DurableRun, RunStore
+from .sandbox.run_store import DurableRun, JudgeQuota, JudgeQuotaExceeded, RunStore
 from .sandbox.scenarios import SCENARIOS, Scenario, ScenarioRun, ScenarioVariant, run_scenario
 from .sandbox.seed import DEMO_INVOICE, DEMO_SEED, MAX_SEED, build_world
 from .sandbox.suites import (
@@ -122,6 +123,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if run_worker is not None:
         await to_thread(run_worker.setup)
     app.state.run_store = run_store
+    app.state.judge_mode = getenv("BREAKWATER_JUDGE_MODE") == "1"
     with ThreadPoolExecutor(max_workers=SUITE_WORKERS, thread_name_prefix="suite") as workers:
         async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
             app.state.model_gateway_token = gateway_token
@@ -138,6 +140,43 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Breakwater", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def judge_routes(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    if getattr(request.app.state, "judge_mode", False):
+        path = request.url.path
+        if request.method in ("GET", "HEAD"):
+            allowed = path in (
+                "/",
+                "/judge.html",
+                "/healthz",
+                "/api/judge/status",
+                "/api/scenarios",
+                "/api/policies/reference",
+            ) or path.startswith(
+                (
+                    "/assets/",
+                    "/api/judge/runs/",
+                    "/api/traces/",
+                    "/api/reports/",
+                    "/api/policies/reviews/",
+                )
+            )
+        else:
+            allowed = request.method == "POST" and (
+                path in ("/api/judge/runs", "/api/policies/reviews", "/api/sandbox/executions")
+                or (path.startswith("/api/policies/reviews/") and path.endswith("/decision"))
+            )
+        if not allowed:
+            return JSONResponse(
+                {"detail": "This route is unavailable in judge mode"}, status_code=404
+            )
+    return await call_next(request)
+
+
 if web_origin := getenv("BREAKWATER_WEB_ORIGIN"):
     app.add_middleware(
         CORSMiddleware,
@@ -150,13 +189,20 @@ if web_origin := getenv("BREAKWATER_WEB_ORIGIN"):
 if distribution := getenv("BREAKWATER_WEB_DIST"):
     web_dist = Path(distribution).resolve()
     console_index = web_dist / "index.html"
+    judge_index = web_dist / "judge.html"
     if not console_index.is_file():
         raise RuntimeError("BREAKWATER_WEB_DIST must contain a built console")
     app.mount("/assets", StaticFiles(directory=web_dist / "assets"), name="console-assets")
 
     @app.get("/", include_in_schema=False)
-    def serve_console() -> FileResponse:
+    def serve_console(request: Request) -> FileResponse:
+        if getattr(request.app.state, "judge_mode", False):
+            return serve_judge()
         return FileResponse(console_index, headers={"Cache-Control": "no-cache"})
+
+    @app.get("/judge.html", include_in_schema=False)
+    def serve_judge() -> FileResponse:
+        return FileResponse(judge_index, headers={"Cache-Control": "no-cache"})
 
 
 def trace_store() -> TraceStore:
@@ -328,6 +374,83 @@ def run_status(
         raise HTTPException(status_code=503, detail="The run database is unavailable") from exc
     if run is None:
         raise HTTPException(status_code=404, detail="Suite run not found")
+    response.headers["Cache-Control"] = "no-store"
+    return run
+
+
+def visitor_address(request: Request) -> str:
+    try:
+        address = ip_address(request.client.host if request.client else "")
+    except ValueError:
+        return "unknown"
+    if isinstance(address, IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return str(address)
+
+
+@dataclass(frozen=True, slots=True)
+class JudgeStatus:
+    live_available: bool
+    quota: JudgeQuota | None = None
+
+
+class JudgeRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    suite_id: Literal["quick"] = "quick"
+
+
+@app.get("/api/judge/status")
+def judge_status(
+    request: Request,
+    response: Response,
+    store: Annotated[RunStore | None, Depends(durable_run_store)],
+) -> JudgeStatus:
+    response.headers["Cache-Control"] = "no-store"
+    if store is None:
+        return JudgeStatus(False)
+    try:
+        with store.connect() as connection:
+            return JudgeStatus(True, store.judge_quota(connection, visitor_address(request)))
+    except OperationalError:
+        return JudgeStatus(False)
+
+
+@app.post("/api/judge/runs", status_code=202)
+def start_judge_run(
+    body: JudgeRunRequest,
+    request: Request,
+    response: Response,
+    store: Annotated[RunStore | None, Depends(durable_run_store)],
+) -> DurableRun:
+    if store is None:
+        raise HTTPException(status_code=503, detail="Live judge runs need PostgreSQL")
+    try:
+        run = store.enqueue(
+            SUITES[body.suite_id].plan(1, "baseline", None), judge_address=visitor_address(request)
+        )
+    except (JudgeQuotaExceeded, SuiteBusy) as exc:
+        detail = str(exc) if isinstance(exc, JudgeQuotaExceeded) else "The live run queue is full"
+        raise HTTPException(status_code=429, detail=detail) from exc
+    except OperationalError as exc:
+        raise HTTPException(
+            status_code=503, detail="Live runs are temporarily unavailable"
+        ) from exc
+    response.headers["Location"] = f"/api/judge/runs/{run.id}"
+    response.headers["Cache-Control"] = "no-store"
+    return run
+
+
+@app.get("/api/judge/runs/{run_id}")
+def judge_run_status(
+    run_id: UUID, response: Response, store: DurableRuns, include_progress: bool = False
+) -> DurableRun:
+    try:
+        run = store.load(run_id, include_progress=include_progress, judge_only=True)
+    except OperationalError as exc:
+        raise HTTPException(status_code=503, detail="The run database is unavailable") from exc
+    if run is None:
+        raise HTTPException(status_code=404, detail="Live judge run not found")
     response.headers["Cache-Control"] = "no-store"
     return run
 

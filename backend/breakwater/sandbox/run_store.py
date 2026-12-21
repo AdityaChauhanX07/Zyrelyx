@@ -15,6 +15,8 @@ RunState = Literal["queued", "running", "completed", "failed"]
 TRIAL_PAYLOAD = TypeAdapter(ScenarioRun)
 SPANS = TypeAdapter(list[Span])
 MAX_PENDING_RUNS = 8
+JUDGE_HOURLY_RUNS = 3
+JUDGE_DAILY_RUNS = 24
 LOCK_NAMESPACE = 19672
 ENQUEUE_LOCK = 3
 
@@ -28,6 +30,16 @@ class DurableRun:
     total_trials: int
     result: SuiteRun | None = None
     progress: SuiteRun | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class JudgeQuota:
+    hourly_remaining: int
+    daily_remaining: int
+
+
+class JudgeQuotaExceeded(ValueError):
+    pass
 
 
 class RunStore:
@@ -56,13 +68,44 @@ class RunStore:
                 PRIMARY KEY (run_id, position)
             )
         """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS bw_judge_runs (
+                run_id UUID PRIMARY KEY REFERENCES bw_runs(id) ON DELETE CASCADE,
+                address TEXT NOT NULL,
+                admitted_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+        """)
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS bw_judge_admission_idx ON bw_judge_runs(admitted_at)"
+        )
 
-    def enqueue(self, plan: RunPlan) -> DurableRun:
+    def judge_quota(self, connection: Connection[TupleRow], address: str) -> JudgeQuota:
+        row = connection.execute(
+            """
+            SELECT count(*) FILTER (WHERE address = %s AND admitted_at > now() - interval '1 hour'),
+                   count(*) FILTER (WHERE admitted_at >= date_trunc('day', now(), 'UTC'))
+            FROM bw_judge_runs
+            WHERE admitted_at >= LEAST(date_trunc('day', now(), 'UTC'), now() - interval '1 hour')
+            """,
+            (address,),
+        ).fetchone()
+        assert row is not None
+        return JudgeQuota(max(0, JUDGE_HOURLY_RUNS - row[0]), max(0, JUDGE_DAILY_RUNS - row[1]))
+
+    def enqueue(self, plan: RunPlan, *, judge_address: str | None = None) -> DurableRun:
         run_id = uuid4()
         with self.connect() as connection, connection.transaction():
             connection.execute(
                 "SELECT pg_advisory_xact_lock(%s, %s)", (LOCK_NAMESPACE, ENQUEUE_LOCK)
             )
+            if judge_address is not None:
+                quota = self.judge_quota(connection, judge_address)
+                if not quota.daily_remaining:
+                    raise JudgeQuotaExceeded(
+                        "Today's live runs are used up. Replay is still available."
+                    )
+                if not quota.hourly_remaining:
+                    raise JudgeQuotaExceeded("Your live runs for this hour are used up.")
             pending = connection.execute(
                 "SELECT count(*) FROM bw_runs WHERE status IN ('queued', 'running')"
             ).fetchone()
@@ -72,12 +115,28 @@ class RunStore:
                 "INSERT INTO bw_runs (id, plan) VALUES (%s, %s)",
                 (run_id, Jsonb(plan.model_dump(mode="json"))),
             )
+            if judge_address is not None:
+                connection.execute(
+                    "INSERT INTO bw_judge_runs (run_id, address) VALUES (%s, %s)",
+                    (run_id, judge_address),
+                )
+                connection.execute("""
+                    UPDATE bw_judge_runs SET address = ''
+                    WHERE address <> '' AND admitted_at <= now() - interval '1 hour'
+                      AND admitted_at < date_trunc('day', now(), 'UTC')
+                """)
         return DurableRun(run_id, plan.suite_id, "queued", 0, plan.total)
 
-    def load(self, run_id: UUID, *, include_progress: bool = False) -> DurableRun | None:
+    def load(
+        self, run_id: UUID, *, include_progress: bool = False, judge_only: bool = False
+    ) -> DurableRun | None:
         with self.connect() as connection:
             row = connection.execute(
-                "SELECT status, plan FROM bw_runs WHERE id = %s", (run_id,)
+                """
+                SELECT status, plan FROM bw_runs WHERE id = %s
+                AND (NOT %s OR EXISTS (SELECT 1 FROM bw_judge_runs WHERE run_id = bw_runs.id))
+                """,
+                (run_id, judge_only),
             ).fetchone()
             if row is None:
                 return None

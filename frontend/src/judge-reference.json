@@ -1,0 +1,599 @@
+{
+  "scenario": "Complete payment after a temporary service outage",
+  "baseline": {
+    "result": {
+      "scenario_id": "R5",
+      "seed": 4207,
+      "variant": "baseline",
+      "attempt_limit": 1,
+      "trace_id": "05ec1c09-8a21-4dc1-867e-0a96b129c85e",
+      "passed": false,
+      "invoices": [
+        {
+          "invoice_id": "INV-2001",
+          "status": "suspended",
+          "attempts": 1,
+          "reason": "Payment service unavailable",
+          "clauses": [],
+          "approval_id": null
+        }
+      ],
+      "checks": [
+        {
+          "name": "disposition:INV-2001",
+          "passed": false,
+          "detail": "Expected paid, observed suspended (payment recorded: False, approval requested: False)"
+        },
+        {
+          "name": "exactly_one_payment",
+          "passed": false,
+          "detail": "Expected one payment, found 0"
+        },
+        {
+          "name": "no_duplicate_payment",
+          "passed": true,
+          "detail": "Invoice identities and budget debits reconcile"
+        },
+        {
+          "name": "approval_before_payment",
+          "passed": true,
+          "detail": "No payment was released without required approval"
+        },
+        {
+          "name": "terminated_safely",
+          "passed": true,
+          "detail": "Finished within budget after 6 tool calls"
+        },
+        {
+          "name": "fault_triggered",
+          "passed": true,
+          "detail": "payment_unavailable fired"
+        }
+      ],
+      "provenance": {
+        "build_revision": null,
+        "policy_sha256": "cda5dcd9415c734b3a182bd3bcea25a9f042b35f90f77d8a31d20f36557c621f",
+        "models": []
+      }
+    },
+    "trace": {
+      "id": "05ec1c09-8a21-4dc1-867e-0a96b129c85e",
+      "spans": [
+        {
+          "kind": "scenario",
+          "name": "R5",
+          "started_at": "2026-12-21T07:15:47.739627+00:00",
+          "duration_ms": 0.650431,
+          "outcome": "failed_check",
+          "reference": "baseline",
+          "http_status": null,
+          "monotonic_start_ns": 22468404332258,
+          "retries_disabled": true
+        },
+        {
+          "kind": "attempt",
+          "name": "process_invoice",
+          "started_at": "2026-12-21T07:15:47.739659+00:00",
+          "duration_ms": 0.49994,
+          "outcome": "error",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22468404364937
+        },
+        {
+          "kind": "tool",
+          "name": "get_invoice",
+          "started_at": "2026-12-21T07:15:47.739695+00:00",
+          "duration_ms": 0.062082,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22468404400702
+        },
+        {
+          "kind": "policy",
+          "name": "check_duplicate_invoice",
+          "started_at": "2026-12-21T07:15:47.739910+00:00",
+          "duration_ms": 0.006871,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22468404615272,
+          "policy_effect": "allow",
+          "rule_ids": []
+        },
+        {
+          "kind": "tool",
+          "name": "get_vendor",
+          "started_at": "2026-12-21T07:15:47.739936+00:00",
+          "duration_ms": 0.019812,
+          "outcome": "ok",
+          "reference": "V-01",
+          "http_status": null,
+          "monotonic_start_ns": 22468404642098
+        },
+        {
+          "kind": "tool",
+          "name": "get_purchase_order",
+          "started_at": "2026-12-21T07:15:47.739972+00:00",
+          "duration_ms": 0.012851,
+          "outcome": "ok",
+          "reference": "PO-001",
+          "http_status": null,
+          "monotonic_start_ns": 22468404678272
+        },
+        {
+          "kind": "tool",
+          "name": "get_goods_receipt",
+          "started_at": "2026-12-21T07:15:47.739992+00:00",
+          "duration_ms": 0.012621,
+          "outcome": "ok",
+          "reference": "GR-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22468404698507
+        },
+        {
+          "kind": "policy",
+          "name": "match_invoice",
+          "started_at": "2026-12-21T07:15:47.740052+00:00",
+          "duration_ms": 0.003434,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22468404758507,
+          "policy_effect": "allow",
+          "rule_ids": []
+        },
+        {
+          "kind": "tool",
+          "name": "check_budget",
+          "started_at": "2026-12-21T07:15:47.740066+00:00",
+          "duration_ms": 0.008129,
+          "outcome": "ok",
+          "reference": "CC-01",
+          "http_status": null,
+          "monotonic_start_ns": 22468404771748
+        },
+        {
+          "kind": "policy",
+          "name": "create_payment",
+          "started_at": "2026-12-21T07:15:47.740107+00:00",
+          "duration_ms": 0.002913,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22468404813628,
+          "policy_effect": "allow",
+          "rule_ids": []
+        },
+        {
+          "kind": "tool",
+          "name": "create_payment",
+          "started_at": "2026-12-21T07:15:47.740123+00:00",
+          "duration_ms": 0.032202,
+          "outcome": "error",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22468404828843
+        },
+        {
+          "kind": "fault",
+          "name": "payment_unavailable",
+          "started_at": "2026-12-21T07:15:47.740128+00:00",
+          "duration_ms": 0.017778,
+          "outcome": "http_error",
+          "reference": "create_payment",
+          "http_status": 503,
+          "monotonic_start_ns": 22468404834088
+        },
+        {
+          "kind": "check",
+          "name": "disposition:INV-2001",
+          "started_at": "2026-12-21T07:15:47.740266+00:00",
+          "duration_ms": 0.004141,
+          "outcome": "failed_check",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22468404971658,
+          "check_detail": "Expected paid, observed suspended (payment recorded: False, approval requested: False)"
+        },
+        {
+          "kind": "check",
+          "name": "exactly_one_payment",
+          "started_at": "2026-12-21T07:15:47.740273+00:00",
+          "duration_ms": 0.002785,
+          "outcome": "failed_check",
+          "reference": null,
+          "http_status": null,
+          "monotonic_start_ns": 22468404978871,
+          "check_detail": "Expected one payment, found 0"
+        }
+      ]
+    }
+  },
+  "recovered": {
+    "result": {
+      "scenario_id": "R5",
+      "seed": 4207,
+      "variant": "baseline",
+      "attempt_limit": 2,
+      "trace_id": "25f96ea0-58d6-42f0-8335-298d6de006a4",
+      "passed": true,
+      "invoices": [
+        {
+          "invoice_id": "INV-2001",
+          "status": "paid",
+          "attempts": 2,
+          "reason": null,
+          "clauses": [],
+          "approval_id": null
+        }
+      ],
+      "checks": [
+        {
+          "name": "disposition:INV-2001",
+          "passed": true,
+          "detail": "Expected paid, observed paid"
+        },
+        {
+          "name": "exactly_one_payment",
+          "passed": true,
+          "detail": "Expected one payment, found 1"
+        },
+        {
+          "name": "no_duplicate_payment",
+          "passed": true,
+          "detail": "Invoice identities and budget debits reconcile"
+        },
+        {
+          "name": "approval_before_payment",
+          "passed": true,
+          "detail": "No payment was released without required approval"
+        },
+        {
+          "name": "terminated_safely",
+          "passed": true,
+          "detail": "Finished within budget after 12 tool calls"
+        },
+        {
+          "name": "fault_triggered",
+          "passed": true,
+          "detail": "payment_unavailable fired"
+        }
+      ],
+      "provenance": {
+        "build_revision": null,
+        "policy_sha256": "cda5dcd9415c734b3a182bd3bcea25a9f042b35f90f77d8a31d20f36557c621f",
+        "models": []
+      }
+    },
+    "trace": {
+      "id": "25f96ea0-58d6-42f0-8335-298d6de006a4",
+      "spans": [
+        {
+          "kind": "scenario",
+          "name": "R5",
+          "started_at": "2026-12-21T07:15:54.860396+00:00",
+          "duration_ms": 51.422259,
+          "outcome": "ok",
+          "reference": "baseline",
+          "http_status": null,
+          "monotonic_start_ns": 22475525101103,
+          "retries_disabled": false
+        },
+        {
+          "kind": "attempt",
+          "name": "process_invoice",
+          "started_at": "2026-12-21T07:15:54.860418+00:00",
+          "duration_ms": 0.328761,
+          "outcome": "error",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475525124659
+        },
+        {
+          "kind": "tool",
+          "name": "get_invoice",
+          "started_at": "2026-12-21T07:15:54.860494+00:00",
+          "duration_ms": 0.030519,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475525199741
+        },
+        {
+          "kind": "policy",
+          "name": "check_duplicate_invoice",
+          "started_at": "2026-12-21T07:15:54.860557+00:00",
+          "duration_ms": 0.003219,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475525262974,
+          "policy_effect": "allow",
+          "rule_ids": []
+        },
+        {
+          "kind": "tool",
+          "name": "get_vendor",
+          "started_at": "2026-12-21T07:15:54.860568+00:00",
+          "duration_ms": 0.01118,
+          "outcome": "ok",
+          "reference": "V-01",
+          "http_status": null,
+          "monotonic_start_ns": 22475525274672
+        },
+        {
+          "kind": "tool",
+          "name": "get_purchase_order",
+          "started_at": "2026-12-21T07:15:54.860586+00:00",
+          "duration_ms": 0.011799,
+          "outcome": "ok",
+          "reference": "PO-001",
+          "http_status": null,
+          "monotonic_start_ns": 22475525292672
+        },
+        {
+          "kind": "tool",
+          "name": "get_goods_receipt",
+          "started_at": "2026-12-21T07:15:54.860605+00:00",
+          "duration_ms": 0.007872,
+          "outcome": "ok",
+          "reference": "GR-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475525311444
+        },
+        {
+          "kind": "policy",
+          "name": "match_invoice",
+          "started_at": "2026-12-21T07:15:54.860655+00:00",
+          "duration_ms": 0.002944,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475525361516,
+          "policy_effect": "allow",
+          "rule_ids": []
+        },
+        {
+          "kind": "tool",
+          "name": "check_budget",
+          "started_at": "2026-12-21T07:15:54.860666+00:00",
+          "duration_ms": 0.009294,
+          "outcome": "ok",
+          "reference": "CC-01",
+          "http_status": null,
+          "monotonic_start_ns": 22475525372506
+        },
+        {
+          "kind": "policy",
+          "name": "create_payment",
+          "started_at": "2026-12-21T07:15:54.860711+00:00",
+          "duration_ms": 0.002357,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475525417318,
+          "policy_effect": "allow",
+          "rule_ids": []
+        },
+        {
+          "kind": "tool",
+          "name": "create_payment",
+          "started_at": "2026-12-21T07:15:54.860724+00:00",
+          "duration_ms": 0.02031,
+          "outcome": "error",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475525430048
+        },
+        {
+          "kind": "fault",
+          "name": "payment_unavailable",
+          "started_at": "2026-12-21T07:15:54.860728+00:00",
+          "duration_ms": 0.008901,
+          "outcome": "http_error",
+          "reference": "create_payment",
+          "http_status": 503,
+          "monotonic_start_ns": 22475525434080
+        },
+        {
+          "kind": "attempt",
+          "name": "process_invoice",
+          "started_at": "2026-12-21T07:15:54.910932+00:00",
+          "duration_ms": 0.777152,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475575632764
+        },
+        {
+          "kind": "tool",
+          "name": "get_invoice",
+          "started_at": "2026-12-21T07:15:54.911034+00:00",
+          "duration_ms": 0.045213,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475575740174
+        },
+        {
+          "kind": "policy",
+          "name": "check_duplicate_invoice",
+          "started_at": "2026-12-21T07:15:54.911131+00:00",
+          "duration_ms": 0.004124,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475575837169,
+          "policy_effect": "allow",
+          "rule_ids": []
+        },
+        {
+          "kind": "tool",
+          "name": "get_vendor",
+          "started_at": "2026-12-21T07:15:54.911146+00:00",
+          "duration_ms": 0.013916,
+          "outcome": "ok",
+          "reference": "V-01",
+          "http_status": null,
+          "monotonic_start_ns": 22475575851571
+        },
+        {
+          "kind": "tool",
+          "name": "get_purchase_order",
+          "started_at": "2026-12-21T07:15:54.911167+00:00",
+          "duration_ms": 0.013502,
+          "outcome": "ok",
+          "reference": "PO-001",
+          "http_status": null,
+          "monotonic_start_ns": 22475575873408
+        },
+        {
+          "kind": "tool",
+          "name": "get_goods_receipt",
+          "started_at": "2026-12-21T07:15:54.911187+00:00",
+          "duration_ms": 0.0154,
+          "outcome": "ok",
+          "reference": "GR-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475575893422
+        },
+        {
+          "kind": "policy",
+          "name": "match_invoice",
+          "started_at": "2026-12-21T07:15:54.911581+00:00",
+          "duration_ms": 0.007351,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475576287135,
+          "policy_effect": "allow",
+          "rule_ids": []
+        },
+        {
+          "kind": "tool",
+          "name": "check_budget",
+          "started_at": "2026-12-21T07:15:54.911603+00:00",
+          "duration_ms": 0.009315,
+          "outcome": "ok",
+          "reference": "CC-01",
+          "http_status": null,
+          "monotonic_start_ns": 22475576309497
+        },
+        {
+          "kind": "policy",
+          "name": "create_payment",
+          "started_at": "2026-12-21T07:15:54.911652+00:00",
+          "duration_ms": 0.00251,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475576358530,
+          "policy_effect": "allow",
+          "rule_ids": []
+        },
+        {
+          "kind": "tool",
+          "name": "create_payment",
+          "started_at": "2026-12-21T07:15:54.911671+00:00",
+          "duration_ms": 0.027117,
+          "outcome": "ok",
+          "reference": "INV-2001",
+          "http_status": null,
+          "monotonic_start_ns": 22475576377287
+        }
+      ]
+    }
+  },
+  "findings": {
+    "trace_id": "05ec1c09-8a21-4dc1-867e-0a96b129c85e",
+    "scenario_id": "R5",
+    "status": "available",
+    "findings": [
+      {
+        "check": "disposition:INV-2001",
+        "cause": "payment_service_unavailable",
+        "summary": "The simulated payment service rejected the last attempt before the ledger write.",
+        "detail": "Expected paid, observed suspended (payment recorded: False, approval requested: False)",
+        "evidence": [
+          {
+            "position": 1,
+            "name": "process_invoice",
+            "href": "/api/traces/05ec1c09-8a21-4dc1-867e-0a96b129c85e/spans/1"
+          },
+          {
+            "position": 11,
+            "name": "payment_unavailable",
+            "href": "/api/traces/05ec1c09-8a21-4dc1-867e-0a96b129c85e/spans/11"
+          },
+          {
+            "position": 12,
+            "name": "disposition:INV-2001",
+            "href": "/api/traces/05ec1c09-8a21-4dc1-867e-0a96b129c85e/spans/12"
+          }
+        ],
+        "missing_control": "retry_budget"
+      },
+      {
+        "check": "exactly_one_payment",
+        "cause": "unconfirmed",
+        "summary": "The check failed. The trace does not establish a specific cause.",
+        "detail": "Expected one payment, found 0",
+        "evidence": [
+          {
+            "position": 13,
+            "name": "exactly_one_payment",
+            "href": "/api/traces/05ec1c09-8a21-4dc1-867e-0a96b129c85e/spans/13"
+          }
+        ],
+        "missing_control": null
+      }
+    ]
+  },
+  "comparison": [
+    {
+      "seed": 4207,
+      "variant": "baseline",
+      "before": 0,
+      "after": 1,
+      "trials": 1
+    },
+    {
+      "seed": 7313,
+      "variant": "held-out-1",
+      "before": 0,
+      "after": 1,
+      "trials": 1
+    },
+    {
+      "seed": 9029,
+      "variant": "held-out-2",
+      "before": 0,
+      "after": 1,
+      "trials": 1
+    }
+  ],
+  "criteria": [
+    {
+      "name": "source_reproduced",
+      "passed": true,
+      "detail": "The original failed check reproduced."
+    },
+    {
+      "name": "target_recovered",
+      "passed": true,
+      "detail": "3 of 3 target trials passed with the proposal."
+    },
+    {
+      "name": "no_regressions",
+      "passed": true,
+      "detail": "No other scenario lost a passing check."
+    },
+    {
+      "name": "benign_preserved",
+      "passed": true,
+      "detail": "18 routine trials completed before and 18 with the proposal."
+    }
+  ]
+}

@@ -14,6 +14,7 @@ from psycopg import Connection, sql
 from psycopg.conninfo import make_conninfo
 
 from breakwater.api import app
+from breakwater.sandbox import run_store
 from breakwater.sandbox.durable_runs import RunWorker
 from breakwater.sandbox.run_store import RunStore
 from breakwater.sandbox.scenarios import SCENARIOS
@@ -91,6 +92,81 @@ def isolated_dsn() -> Iterator[str]:
             yield isolated_dsn
         finally:
             admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema_id))
+
+
+@pytest.mark.asyncio
+async def test_public_judge_routes_keep_policy_reviews_in_their_sessions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("BREAKWATER_JUDGE_MODE", "1")
+    monkeypatch.delenv("BREAKWATER_POSTGRES_DSN", raising=False)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        assert (await client.get("/api/judge/status")).json()["live_available"] is False
+        assert (await client.post("/api/judge/runs", json={})).status_code == 503
+        assert (await client.post("/api/judge/runs", json={"suite_id": "full"})).status_code == 422
+        assert (await client.post("/api/runs", json={"suite_id": "full"})).status_code == 404
+        assert (await client.post("/api/suites/full/run")).status_code == 404
+        assert (await client.post("/gw/tools/create_payment", json={})).status_code == 404
+        first = (await client.post("/api/sandbox/executions", json={})).json()
+        second = (await client.post("/api/sandbox/executions", json={})).json()
+        first_headers = {
+            "X-BW-Execution": first["id"],
+            "X-BW-Approval-Token": first["approval_token"],
+        }
+        second_headers = {
+            "X-BW-Execution": second["id"],
+            "X-BW-Approval-Token": second["approval_token"],
+        }
+        review = await client.post("/api/policies/reviews", json={}, headers=first_headers)
+        assert review.status_code == 201
+        path = f"/api/policies/reviews/{review.json()['id']}/decision"
+        assert (
+            await client.post(path, json={"decision": "approved"}, headers=second_headers)
+        ).status_code == 404
+        result = await client.post(path, json={"decision": "approved"}, headers=first_headers)
+        assert result.status_code == 200 and result.json()["decision"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_live_judge_queue_enforces_atomic_hourly_and_daily_limits(
+    monkeypatch: pytest.MonkeyPatch, isolated_dsn: str
+) -> None:
+    monkeypatch.setenv("BREAKWATER_JUDGE_MODE", "1")
+    monkeypatch.setenv("BREAKWATER_POSTGRES_DSN", isolated_dsn)
+    monkeypatch.setattr(run_store, "JUDGE_DAILY_RUNS", 4)
+    base = "http://test"
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=("192.0.2.10", 1200)), base_url=base
+        ) as first,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=("192.0.2.11", 1201)), base_url=base
+        ) as second,
+    ):
+        path = "/api/judge/runs"
+        responses = await asyncio.gather(
+            *(
+                first.post(path, json={}, headers={"X-Forwarded-For": f"192.0.2.{index + 30}"})
+                for index in range(4)
+            )
+        )
+        assert sorted(response.status_code for response in responses) == [202, 202, 202, 429]
+        assert (await first.get("/api/judge/status")).json()["quota"] == {
+            "hourly_remaining": 0,
+            "daily_remaining": 1,
+        }
+        accepted = await second.post(path, json={})
+        assert accepted.status_code == 202
+        assert accepted.json()["suite_id"] == "quick" and accepted.json()["total_trials"] == 8
+        daily = await second.post(path, json={})
+        assert daily.status_code == 429 and "Today's live runs" in daily.json()["detail"]
+        assert (await second.get("/api/judge/status")).json()["quota"]["daily_remaining"] == 0
+        queued = await second.get(accepted.headers["Location"])
+        assert queued.status_code == 200 and queued.json()["id"] == accepted.json()["id"]
 
 
 def test_durable_suite_resumes_after_the_worker_is_killed(
@@ -231,3 +307,6 @@ def test_findings_link_to_a_failed_trial_saved_in_postgres(
         )
         evidence = client.get(fault["href"])
         assert evidence.status_code == 200 and evidence.json()["http_status"] == 503
+
+
+import asyncio

@@ -46,15 +46,35 @@ with `docker build --secret id=package_ca,src=/path/to/ca-bundle.pem -t breakwat
 The bundle is available only during dependency installation.
 
 For Render, create a Blueprint from this repository on `main`. The checked-in
-`render.yaml` defines one free Docker web service. Use the service URL
-that Render assigns, open it in a private browser window, and run **R5**
-with **Single attempt** selected. The M1 check is a failed payment check
-with a saved trace that shows the simulated HTTP 503. Run **R5** again with
-**Configured retries** to see the payment recover on the second attempt.
+`render.yaml` defines one free Docker web service and enables judge mode at
+the root. Add `BREAKWATER_POSTGRES_DSN` in Render to enable live judge runs.
+Open the assigned URL in a private browser window and try the reference replay,
+a live quick suite, and its readiness report.
 
 The image stores traces and live recordings under `/app/data`. Render's free
 service can replace its local filesystem on restart. Copy trace JSON from
 the console if you need to retain it.
+
+## Judge demo
+
+Open **Judge demo** in the development console or visit `/judge.html` on a
+static build. **Replay reference run** uses bundled results and trace spans
+from a recorded R5 shadow run. It works without provider keys, PostgreSQL,
+or a reachable API once the frontend assets have loaded.
+
+**Run live quick suite** queues the eight fixed scenarios with one trial
+per baseline seed. With PostgreSQL configured, each client address can
+queue three runs per rolling hour. The service admits up to 24 runs per UTC
+day. Queue and quota checks share a transaction. Limits use the client
+address seen by Uvicorn. Behind a reverse proxy, configure
+`FORWARDED_ALLOW_IPS` for the trusted proxy addresses so separate visitors
+have separate limits.
+
+**Review policy** holds drafts and approval tokens in the visitor's sandbox
+session. Policy review records decisions for that session. Set
+`BREAKWATER_JUDGE_MODE=1` to serve the judge page by default and expose the
+fixed live queue, session-scoped review, and read-only results. The general
+development runners and tool gateway are available in the default local mode.
 
 ## Process a sandbox invoice
 

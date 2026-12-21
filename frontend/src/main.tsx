@@ -134,6 +134,7 @@ function Console() {
             setPoliciesOpened(true);
             setView("policies");
           }}>Policies</button>
+        <a href="/judge.html">Judge demo</a>
       </nav>
       <main className="workspace" hidden={view !== "scenarios"}>
         <aside className="catalog" aria-labelledby="catalog-title">

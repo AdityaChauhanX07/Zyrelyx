@@ -34,10 +34,11 @@ button:focus-visible, select:focus-visible, summary:focus-visible, pre:focus-vis
 
 .work-nav {
   display: flex;
-  gap: 1.1rem;
+  flex-wrap: wrap;
+  column-gap: 1.1rem;
   border-bottom: 1px solid var(--border);
 }
-.work-nav button {
+.work-nav button, .work-nav a {
   padding: 0.85rem 0.2rem 0.75rem;
   border: 0;
   border-bottom: 2px solid transparent;
@@ -46,6 +47,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible, pre:focus-vis
   font-size: 0.88rem;
   font-weight: 650;
 }
+.work-nav a { text-decoration: none; }
 .work-nav button[aria-current] {
   border-bottom-color: var(--teal);
   color: var(--teal);
@@ -310,6 +312,8 @@ button:focus-visible, select:focus-visible, summary:focus-visible, pre:focus-vis
 .shadow-variant { color: var(--muted); }
 .shadow-traces a { margin-right: 0.5rem; }
 .readiness-link { display: inline-block; margin-top: 0.65rem; color: var(--teal); font-size: 0.85rem; }
+.judge-description { margin-top: 0.55rem; max-width: 68ch; color: var(--muted); }
+.judge-availability { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.8rem; }
 .trace-id { margin-top: 0.4rem; color: var(--muted); overflow-wrap: anywhere; }
 .trace-id + p { margin-top: 0.75rem; }
 .trace-id ~ .outline { margin-top: 0.75rem; }
