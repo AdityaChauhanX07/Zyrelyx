@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, requestJson } from "./api";
-import { label } from "./labels";
+import { decisionLabel, label } from "./labels";
 
 const REVIEW_PATH = "/api/policies/reviews";
 
@@ -82,58 +82,81 @@ function DecisionTable({ draft }: { draft: PolicyReview["draft"] }) {
   const checks = draft.checks.filter((check) => check.clause === clauseId);
 
   return (
-    <section className="panel policy-table" aria-labelledby="policy-table-title">
-      <div className="panel-heading">
-        <h2 id="policy-table-title">Decision table</h2>
-        <div className="variant-select">
-          <label htmlFor="policy-clause">Clause</label>
-          <select id="policy-clause" value={clauseId} onChange={(event) => setClauseId(event.currentTarget.value)}>
-            {draft.clauses.map(({ id }) => (
-              <option key={id} value={id}>{id} · {clauseNames[id] ?? "Policy clause"}</option>
-            ))}
-          </select>
+    <section className="panel" aria-labelledby="policy-table-title">
+      <h2 id="policy-table-title">Decision table</h2>
+      <div className="policy-split">
+        <ul className="clause-list" aria-label="Policy clauses">
+          {draft.clauses.map(({ id }) => {
+            const clauseChecks = draft.checks.filter((check) => check.clause === id);
+            const failed = clauseChecks.filter((check) => !check.passed).length;
+            return (
+              <li key={id}>
+                <button type="button" aria-pressed={id === clauseId} onClick={() => setClauseId(id)}>
+                  <span className="scenario-id">{id}</span>
+                  <span>{clauseNames[id] ?? "Policy clause"}</span>
+                  <span className="clause-count" data-failed={failed > 0}>
+                    {failed ? `${failed} failed` : `${clauseChecks.length} ${clauseChecks.length === 1 ? "check" : "checks"}`}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="clause">
+          <h3>Clause {clause.id}</h3>
+          <p>{clause.text}</p>
+          <p className="muted">Rules {clause.rule_ids.map((id) => <code key={id}>{id}</code>)}</p>
+          <div className="suite-grid-scroll" tabIndex={0} role="region" aria-label="Clause checks">
+            <table className="suite-grid policy-table">
+              <thead>
+                <tr>
+                  <th scope="col">Example</th>
+                  <th scope="col">Expected</th>
+                  <th scope="col">Draft outcome</th>
+                  <th scope="col">Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                {checks.map((check) => (
+                  <tr key={check.id}>
+                    <th scope="row">
+                      {label(check.id)} <span className="muted">{check.kind === "boundary" ? "Boundary" : "Golden case"}</span>
+                      <dl className="policy-facts">
+                        {Object.entries(check.facts).map(([name, value]) => (
+                          <div key={name}>
+                            <dt>{label(name.replace(/_paise$/, ""))}</dt>
+                            <dd>{formatFact(name, value)}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </th>
+                    <td>{effectLabel[check.expected]}</td>
+                    <td>{check.passed ? effectLabel[check.actual] : <mark>{effectLabel[check.actual]}</mark>}</td>
+                    <td><span className="result-badge" data-passed={check.passed}>{check.passed ? "Pass" : "Fail"}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
-      <p className="policy-clause">{clause.text}</p>
-      <p className="muted">Rules {clause.rule_ids.map((id) => <code key={id}>{id}</code>)}</p>
-      <div className="suite-grid-scroll" tabIndex={0} role="region" aria-label="Clause checks">
-        <table className="suite-grid" data-multiple="true">
-          <thead>
-            <tr>
-              <th scope="col">Example</th>
-              <th scope="col">Expected</th>
-              <th scope="col">Draft outcome</th>
-              <th scope="col">Result</th>
-            </tr>
-          </thead>
-          <tbody>
-            {checks.map((check) => (
-              <tr key={check.id}>
-                <th scope="row">
-                  {label(check.id)}
-                  <span className="policy-case-kind">{check.kind === "boundary" ? "Boundary" : "Golden case"}</span>
-                  <dl className="policy-facts">
-                    {Object.entries(check.facts).map(([name, value]) => (
-                      <div key={name}>
-                        <dt>{label(name.replace(/_paise$/, ""))}</dt>
-                        <dd>{formatFact(name, value)}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </th>
-                <td>{effectLabel[check.expected]}</td>
-                <td>{effectLabel[check.actual]}</td>
-                <td><span className="result-badge" data-passed={check.passed}>{check.passed ? "Pass" : "Fail"}</span></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
       </div>
       <details>
         <summary>Draft YAML</summary>
         <pre tabIndex={0}>{draft.rules_yaml}</pre>
       </details>
     </section>
+  );
+}
+
+function DraftTotals({ draft }: { draft: PolicyReview["draft"] }) {
+  const count = (checks: PolicyCheck[]) => `${checks.filter((check) => check.passed).length} of ${checks.length}`;
+  return (
+    <dl className="draft-totals">
+      <div><dt>Clauses compiled</dt><dd>{draft.clauses.length}</dd></div>
+      <div><dt>Handwritten decisions matched</dt><dd>{count(draft.checks.filter(({ kind }) => kind === "golden"))}</dd></div>
+      <div><dt>Boundary checks passed</dt><dd>{count(draft.checks.filter(({ kind }) => kind === "boundary"))}</dd></div>
+      <div><dt>All checks passed</dt><dd>{count(draft.checks)}</dd></div>
+    </dl>
   );
 }
 
@@ -149,6 +172,7 @@ export function PolicyConsole({ hidden }: { hidden: boolean }) {
   const [expired, setExpired] = useState(false);
   const session = useRef<Session | null>(null);
   const action = useRef<AbortController | null>(null);
+  const reviewTitle = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -169,7 +193,7 @@ export function PolicyConsole({ hidden }: { hidden: boolean }) {
   const review = compiled?.review;
   const dirty = !!compiled && compiled.source !== source;
   const blocked = review?.draft.status === "blocked";
-  const passed = review?.draft.checks.filter((check) => check.passed).length;
+  const reviewed = blocked || review?.decision === "rejected" ? false : review?.decision === "approved" ? true : undefined;
   const canDecide = !busy && !dirty && !expired;
   const status = review?.decision ? label(review.decision) : blocked ? "Blocked" : "Ready for review";
 
@@ -220,7 +244,10 @@ export function PolicyConsole({ hidden }: { hidden: boolean }) {
       const next = await requestJson<PolicyReview>(`${REVIEW_PATH}/${review.id}/decision`, signal, "POST", 8000, {
         headers: reviewerHeaders(session.current), body: { decision },
       });
-      if (!signal.aborted) setCompiled({ source, review: next });
+      if (!signal.aborted) {
+        setCompiled({ source, review: next });
+        reviewTitle.current?.focus();
+      }
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof ApiError && error.status === 404) {
@@ -262,15 +289,15 @@ export function PolicyConsole({ hidden }: { hidden: boolean }) {
   }
 
   return (
-    <main className="suite-workspace policy-workspace" hidden={hidden}>
+    <main className="suite-workspace" hidden={hidden}>
       <section className="panel" aria-labelledby="policy-title">
         <div className="panel-heading">
           <div>
-            <h2 id="policy-title">Kestrel finance policy</h2>
-            <p className="muted">Compile the policy to check its rules and review the draft before verification.</p>
+            <h1 id="policy-title">Kestrel finance policy</h1>
+            <p className="judge-description">Compile the written policy into payment rules, check them against known decisions, then approve or reject the draft.</p>
           </div>
           {reference && (
-            <button className="primary" disabled={!!busy || !source.trim()} onClick={() => void compile()}>
+            <button className={review && !dirty && !expired ? "outline" : "primary"} disabled={!!busy || !source.trim()} onClick={() => void compile()}>
               {busy === "compile" ? "Compiling…" : "Compile draft"}
             </button>
           )}
@@ -308,11 +335,10 @@ export function PolicyConsole({ hidden }: { hidden: boolean }) {
           <section className="panel" aria-labelledby="policy-review-title">
             <div className="panel-heading">
               <div>
-                <h2 id="policy-review-title">Draft review</h2>
-                <div className="policy-actions" role="status">
-                  <span className="result-badge" data-passed={!blocked && review.decision !== "rejected"}>{status}</span>
-                  <p className="suite-message">{passed} of {review.draft.checks.length} checks passed</p>
-                </div>
+                <h2 id="policy-review-title" ref={reviewTitle} tabIndex={-1}>Review the draft</h2>
+                <p className="policy-status" role="status">
+                  <span className="result-badge" data-passed={reviewed}>{status}</span>
+                </p>
               </div>
               {!review.decision && (
                 <div className="policy-actions">
@@ -322,6 +348,7 @@ export function PolicyConsole({ hidden }: { hidden: boolean }) {
                 </div>
               )}
             </div>
+            <DraftTotals draft={review.draft} />
             {expired && <p className="suite-message policy-note" role="alert">This review has expired. Compile a new draft.</p>}
             {!expired && dirty && <p className="suite-message policy-note">Compile your edits to review the updated draft.</p>}
             {!expired && !dirty && blocked && !review.decision && (
@@ -336,14 +363,25 @@ export function PolicyConsole({ hidden }: { hidden: boolean }) {
             {review.activated_sha256 && (
               <div className="policy-actions policy-note">
                 <p className="suite-message">Policy version <code>{review.activated_sha256.slice(0, 12)}</code></p>
-                <button className="outline" disabled={!canDecide} onClick={() => void runSample()}>Try a sample payment</button>
+                <button className="outline" disabled={!canDecide} onClick={() => void runSample()}>
+                  {busy === "sample" ? "Running…" : "Try a sample payment"}
+                </button>
               </div>
             )}
             {sample?.reviewId === review.id && (
-              <p className="suite-message policy-note" role="status">
-                {sample.outcome.invoice_id} · {label(sample.outcome.status.replaceAll("_", " "))}
-                {sample.outcome.clauses.length > 0 && ` · Clauses ${sample.outcome.clauses.join(", ")}`}
-              </p>
+              <div className="slip policy-sample" role="status">
+                <h3>Sample payment under this version</h3>
+                <dl>
+                  <div><dt>Invoice</dt><dd>{sample.outcome.invoice_id}</dd></div>
+                  <div><dt>Decision</dt><dd>{decisionLabel[sample.outcome.status]}</dd></div>
+                  {sample.outcome.clauses.length > 0 && (
+                    <div>
+                      <dt>Because of</dt>
+                      <dd>{sample.outcome.clauses.map((id) => <div key={id}>Clause {id}, {clauseNames[id]?.toLowerCase()}</div>)}</dd>
+                    </div>
+                  )}
+                </dl>
+              </div>
             )}
           </section>
           <DecisionTable key={review.id} draft={review.draft} />
