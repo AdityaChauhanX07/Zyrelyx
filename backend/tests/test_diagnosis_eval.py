@@ -1,7 +1,8 @@
 import json
 from dataclasses import asdict, replace
 
-from breakwater.eval_diagnosis import LABELS, DiagnosisCase, Label, evaluate_diagnosis, score_case
+from breakwater.eval_diagnosis import DiagnosisCase, Label, evaluate_diagnosis, score_case
+from breakwater.evaluate import RESULTS
 from breakwater.sandbox.findings import diagnose_trace
 from breakwater.sandbox.scenarios import SCENARIOS, run_scenario
 from breakwater.traces import ExecutionTrace
@@ -9,9 +10,9 @@ from breakwater.traces import ExecutionTrace
 
 def test_saved_diagnosis_benchmark_reproduces_the_scores() -> None:
     report = evaluate_diagnosis()
-    saved = json.loads((LABELS.parent / "results" / "diagnosis.json").read_text(encoding="utf-8"))
+    reference = json.loads((RESULTS / "reference.json").read_text(encoding="utf-8"))
 
-    assert asdict(report) == saved
+    assert asdict(report) == reference["metrics"]["diagnosis"]
     assert report.cases_passed == report.cases_total == 10
     assert report.correct_causes == report.matching_evidence == report.labelled_findings == 7
     assert report.correct_missing_controls == report.labelled_missing_controls == 3
