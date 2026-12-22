@@ -22,7 +22,9 @@ typefaces, both under the SIL Open Font License and packaged by
 - [Docker](https://www.docker.com/) packages the app from the Node.js, Python, and uv images. [Render](https://render.com/) is the target for the checked-in deployment Blueprint.
 - [GitHub Actions](https://github.com/features/actions) runs checks using [checkout](https://github.com/actions/checkout), [setup-node](https://github.com/actions/setup-node), and [setup-uv](https://github.com/astral-sh/setup-uv).
 - [Gitleaks](https://github.com/gitleaks/gitleaks) scans commit history in CI and staged changes through [pre-commit](https://pre-commit.com/).
-- [Mermaid](https://mermaid.js.org/) renders the architecture diagram in the documentation.
+- Mermaid renders the diagram in the architecture notes. The image for the
+  submission was made with Graphviz. [Mermaid](https://mermaid.js.org/) ·
+  [Graphviz](https://graphviz.org/)
 
 ## Model services and recordings
 

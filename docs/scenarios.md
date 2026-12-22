@@ -8,8 +8,9 @@ The API runs B1–B6, P1–P5, R1–R7, and S1–S4. The console lets you choose
 or one of two fixed held-out seeds. Amounts and purchase order items can vary
 across seeds. Each boundary case preserves the amount, budget, or tolerance it
 exercises. The catalog includes a ground-truth label for each case. R5 uses
-two attempts in the suites to recover from a temporary outage. Run R5 with
-**Single attempt** to reproduce the failed payment check on the same seed.
+two attempts in the suites to recover from a temporary outage. Select
+**Single attempt** under **Retry mode** to reproduce the failed payment
+check on the same seed.
 
 R1 waits for the three simulated Retry-After intervals before completing.
 The checks use monotonic timestamps from the saved trace to verify those

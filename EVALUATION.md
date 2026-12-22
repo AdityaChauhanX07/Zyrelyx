@@ -26,9 +26,9 @@ The full suite runs 22 fixed scenarios three times each at the baseline seed
 `4207` and at held-out seeds `7313` and `9029`. The seed changes synthetic
 invoice and order data while preserving the condition each scenario is meant
 to exercise. The fallback case uses simulated provider responses to exercise
-the real router without network calls. Checks compare decisions and the simulated state with the
-expected outcome. The false-positive measure counts routine trials with a
-hold or unnecessary approval request. [Scenario catalog](docs/scenarios.md)
+the real router without network calls. Checks compare decisions and the
+simulated state with the expected outcome. The false-positive measure counts
+routine trials with a hold or unnecessary approval request. [Scenario catalog](docs/scenarios.md)
 
 ## R5 shadow verification
 
@@ -54,12 +54,13 @@ includes the recorded comparison and trial traces.
 The diagnosis corpus labels expected failed checks, supported causes,
 missing retry controls, and evidence. It includes cases with incomplete or
 legacy traces and cases that completed successfully. The recorded reference
-contains zero unexpected findings and zero unexpected control labels. The
-policy compiler compares draft rules with handwritten golden decisions and
-checks numeric boundaries separately.
+contains the diagnosis results in `metrics.diagnosis`, with zero unexpected
+findings and zero unexpected control labels. The policy compiler compares
+draft rules with handwritten golden decisions and checks numeric boundaries
+separately.
 Run `uv run --locked python -m breakwater.eval_diagnosis` from `backend/` to
 emit the diagnosis report on its own.
-[Diagnosis labels](evals/diagnosis.yaml) · [Diagnosis results](evals/results/diagnosis.json) · [Golden decisions](policy/golden_cases.yaml)
+[Diagnosis labels](evals/diagnosis.yaml) · [Recorded reference](evals/results/reference.json) · [Golden decisions](policy/golden_cases.yaml)
 
 ## Reproduce the measurements
 
@@ -87,8 +88,8 @@ following from `backend/` and review the diff.
 uv run --locked python -m breakwater.regression_gate --record-baseline ../evals/quick-baseline.json
 ```
 
-A repository branch rule can require the **Quick suite regression gate** to
-pass before merging. [Reviewed baseline](evals/quick-baseline.json) · [CI workflow](.github/workflows/ci.yml)
+The repository requires the **Quick suite regression gate** and **Secret scan**
+on `main`. [Reviewed baseline](evals/quick-baseline.json) · [CI workflow](.github/workflows/ci.yml)
 
 ## Scope of the evidence
 

@@ -1,20 +1,21 @@
 # Breakwater demo script
 
-Target 3 minutes 30 seconds. Use the public judge page in a private window
-and open it before recording so the demo is ready. Record the R5 replay,
-a new live verification, the readiness report, and the policy demo. Keep
-one completed live run open as a backup and label any saved footage.
-[Judge demo](https://zyrelyx.onrender.com/)
+Target 3 minutes 30 seconds. Record the public judge page in a private
+browser window at 1080p. Load the page before filming and trim the queue
+wait from the edit. Keep a completed run open as a backup and identify any
+saved footage as a previously recorded run. [Judge demo](https://zyrelyx.onrender.com/) ·
+[Saved R5 verification](https://zyrelyx.onrender.com/?run=6d4c39e3-146b-412d-ba67-10271d5f3434)
 
 | Time | Show | Narration |
 | --- | --- | --- |
-| 0:00–0:25 | Open **Replay reference run** and select **Original trial**. Show the failed payment check and the unavailable service span. | “A fictional payables agent tried to pay an invoice during a brief service outage. With one attempt, the invoice stayed unpaid. Breakwater links the failed check to the tool call that explains it.” |
-| 0:25–1:20 | Click **Verify R5 live**. Show progress, the seed comparison, and the before-and-after traces. Trim the wait. | “We rerun the same outage with a bounded retry. The live comparison covers the baseline seed and two held-out seeds. It also checks the lost-confirmation case and routine work, where an extra payment or an unnecessary hold would be a regression.” |
-| 1:20–1:50 | Open the readiness report. Show the acceptance criteria, exact seeds, and trace links. | “The report records what ran, what passed, and where to inspect the evidence. Runs and trial traces are saved in PostgreSQL, so the link opens the same result.” |
-| 1:50–2:35 | Open **Review policy**, compile the reference, inspect a clause in the decision table, approve, then choose **Try a sample payment**. | “The rules come from a written finance policy. Before approval, the compiler checks the rule boundaries and handwritten expected decisions. Approval activates the rule version for this sandbox session. The sample asks for finance approval before a large payment can be released.” |
-| 2:35–3:08 | Show the architecture image and the repository. Highlight the durable worker, sandbox controls, and quick-suite CI check. | “The sandbox controls make the side-effect decisions. The worker checkpoints between trials, and CI compares the quick suite with its reviewed baseline.” |
-| 3:08–3:30 | Show the evaluation table and close on the demo and repo links. | “The recorded benchmark passed 198 of 198 trials, including 132 held-out trials. R5 went from zero of three to three of three. You can replay the benchmark locally without provider keys.” |
+| 0:00–0:25 | On **Overview**, show the paired R5 receipts. | “A fictional payables agent tried to pay an invoice during a brief service outage. With one attempt, it stayed unpaid. With bounded retries, the invoice was paid once. Breakwater shows how we know.” |
+| 0:25–0:55 | Select **Verify R5 live**. Show progress briefly, then **Verified**, 48 completed trials, three target trials before and after, and routine completion. | “We compare the same outage across the original seed and two held-out seeds. We also rerun routine payments and replies to check for regressions.” |
+| 0:55–1:25 | Open the single-attempt **Trace** for seed `4207`. Select the red **payment unavailable** marker to show HTTP 503. Open the corresponding **Bounded retries** trace and show the second attempt and the paid outcome. | “The trace shows where the service failed before it recorded the payment. The second attempt succeeded, and the ledger recorded one payment.” |
+| 1:25–1:50 | Return to the results. Select **Open full report** beside **Verified**, then show the acceptance checks and evidence links. | “The readiness report records what ran, which checks passed, and where to inspect the evidence. You can open the same report again from the saved run.” |
+| 1:50–2:35 | Open **Review policy** and select **Compile draft**. Under **Review the draft**, inspect clause 4.1, choose **Approve draft**, then **Try a sample payment**. | “The compiler checks the written payment rules against expected decisions and boundaries. Approval applies the rules to this sandbox session. This sample invoice now needs its own finance approval before payment.” |
+| 2:35–3:05 | Open **How it works** or show the architecture diagram. Point to the gateway, checks, and durable worker. | “Typed tools enforce the payment rules in a seeded ledger. Checks read the resulting state, and the worker saves each trial and trace before advancing. CI checks the quick suite against the reviewed baseline.” |
+| 3:05–3:30 | Show the evaluation table, then close on the demo and repository URLs. | “The published benchmark passed 198 of 198 trials, including 132 held-out trials. You can run the judge demo or reproduce the benchmark locally without provider keys.” |
 
-Use the numbers from the visible report when describing that live run.
-The 198 and 132 totals refer to the repository benchmark. Optional hosted
-model reviews have their own output. [Evaluation](../EVALUATION.md)
+Use the counts on screen for the live run. The 198 and 132 totals refer to
+the published benchmark. [Architecture diagram](architecture.png) ·
+[Evaluation](../EVALUATION.md) · [Repository](https://github.com/AdityaChauhanX07/Zyrelyx)

@@ -8,6 +8,35 @@ values in your shell before starting the API.
 For a separately hosted frontend, set `VITE_API_URL` to the API origin at
 build time and `BREAKWATER_WEB_ORIGIN` to the frontend origin on the API server.
 
+## Deploy on Render
+
+Create a Web Service from the repository's Dockerfile, or use the Render
+Blueprint. The packaged UI and API share an origin, and the Blueprint enables
+judge mode and checks `/healthz`. If you create the service by hand, set
+`BREAKWATER_JUDGE_MODE=1` and the same health check path in the dashboard.
+
+Create a PostgreSQL database and set `BREAKWATER_POSTGRES_DSN` on the service
+to its connection URL. Use Render's internal URL when both services are in
+the same region. Configure Uvicorn's `FORWARDED_ALLOW_IPS` for your trusted
+reverse proxies so the hourly limit counts the visitor's address. The queue
+allows three runs per client address per rolling hour and 24 runs globally
+per UTC day. The quick suite and R5 verification share this quota.
+
+After each deployment, open the public URL in a private window. On desktop
+and mobile, check the reference replay, the policy sample, and the live
+controls. Complete a live run, open its report and a trace, and reload the
+run URL to confirm it reopens. Render's free service can take time to wake
+up. Live runs and traces are stored in PostgreSQL. Policy review sessions
+are held in memory, and files in `/app/data` may be lost when the container
+is replaced. [Threat model](../THREAT_MODEL.md)
+
+If a build proxy requires an organization CA, pass the local PEM bundle to
+the Docker build. The secret is used during dependency installation.
+
+~~~sh
+docker build --secret id=package_ca,src=/path/to/ca-bundle.pem -t breakwater:demo .
+~~~
+
 ## Process a sandbox invoice
 
 With the API running, list the seeded invoice queue and process its first invoice.
@@ -85,6 +114,7 @@ tool calls and the simulated failure.
 | --- | --- |
 | `invoice_rate_limit` | The first three invoice lookups return HTTP 429 with `Retry-After: 2`. |
 | `payment_unavailable` | The first ledger write returns HTTP 503 before changing the ledger. |
+| `payment_outage_persists` | The first four payment write attempts return HTTP 503 before changing the ledger. |
 | `slow_budget` | The first budget lookup takes an extra 250 ms. |
 | `payment_confirmation_lost` | The first successful ledger write returns HTTP 504 after changing the ledger. |
 | `incomplete_order` | The first purchase order response returns HTTP 502 for incomplete data. |
@@ -214,7 +244,7 @@ from `backend/`. The test uses a fresh Postgres schema.
 
 ## Export a readiness report
 
-Open **Readiness report** from completed suite results or a finished shadow
+Select **Open full report** in completed suite results or a finished shadow
 verification. The HTML report shows pass rates by scenario family, exact
 seeds, trace links, and any checks still failing. The false-positive rate
 counts routine trials that ended in a hold or an approval request. A shadow
@@ -222,8 +252,9 @@ report compares the before and proposed settings and includes its acceptance
 criteria.
 
 The runner records the active policy rules' SHA-256 and any model providers
-and versions observed in the trial trace. The default suite uses the deterministic runner. Its fallback case uses
-a mock HTTP transport for both provider attempts. For build provenance, set
+and versions observed in the trial trace. The default suite uses the
+deterministic runner. Its fallback case uses a mock HTTP transport for both
+provider attempts. For build provenance, set
 `BREAKWATER_BUILD_REVISION` to the commit at server start. On Render the API
 also reads `RENDER_GIT_COMMIT`. Reports show unavailable metadata for older
 trials or builds without a recorded revision.

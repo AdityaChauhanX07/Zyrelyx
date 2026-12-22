@@ -14,7 +14,7 @@ integrations are outside this deployment.
 | Tool gateway → simulator | A retry could repeat a write, bypass a check, or keep running after a service failure. | The gateway validates typed tool inputs and responses. The simulator returns the existing ledger entry for a repeated invoice payment. Retry timing, failure counts, and step budgets bound repeated work. |
 | Sandbox → recipient | A reply could disclose protected fields or go to the wrong contact. | The reply tool checks the registered vendor contact and blocks protected identifiers before writing to the simulated outbox. |
 | Policy text → runtime | A draft could change payment rules without review. | The Kestrel compiler accepts the supported clauses and numeric edits, then lints and checks the draft against boundary and golden cases. Approval activates a rule version for the reviewer’s sandbox session. |
-| Browser → public API | Shared resources could be exhausted or local records exposed. | Judge mode allows the fixed live suite, scoped policy review, and reads of judge run results. JSON is required for judge writes. A separate web origin can be explicitly allowed, and the packaged app uses one origin. |
+| Browser → public API | Shared resources could be exhausted or local records exposed. | Judge mode allows the fixed quick suite and R5 verification, scoped policy review, and reads of judge run results. JSON is required for judge writes. A separate web origin can be explicitly allowed, and the packaged app uses one origin. |
 | API → optional provider | Untrusted model output could result in an out-of-scope action or expose credentials. | The local adapter sends synthetic candidate IDs and issue dates for invoice selection. The runner validates the chosen ID. Provider credentials stay server-side and the adapter uses fixed HTTPS endpoints with redirects disabled. |
 
 [Tool controls](backend/breakwater/sandbox/controls.py) · [Judge routes](backend/breakwater/api.py) · [Provider adapter](backend/breakwater/models.py)
@@ -53,13 +53,13 @@ by their client address.
 Keep the PostgreSQL connection string, model gateway token, and any provider
 keys in server environment variables. The judge flows run with model
 credentials absent. Use synthetic policy text and data in the shared demo.
-[Deployment instructions](README.md#deploy-the-judge-demo)
+[Deployment instructions](docs/development.md#deploy-on-render)
 
 ## Verification and limits
 
 The backend tests check ledger behavior, approval ordering, draft gates,
 public route and result scoping, quotas, and worker recovery. The evaluation
 records results for the fixed synthetic scenarios and seeded variants. The
-public release still needs a private-window check on the deployed URL, where
-proxy and origin settings take effect.
+quick suite and R5 comparison have completed in a private window on the
+public deployment. Repeat the smoke test after deployment or proxy changes.
 [Evaluation](EVALUATION.md) · [Public API and recovery tests](backend/tests/test_durable_runs.py)
