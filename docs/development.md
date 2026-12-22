@@ -1,6 +1,8 @@
 # Development guide
 
-The examples use local development mode on port `8008`.
+The examples use local development mode on port `8008`. Copy
+`.env.example` to `.env` to keep optional settings together, then export the
+values in your shell before starting the API.
 [Start the API and console](../README.md#run-locally) · [Benchmark and regression commands](../EVALUATION.md)
 
 For a separately hosted frontend, set `VITE_API_URL` to the API origin at
@@ -161,8 +163,8 @@ duplicate entries, missing scenarios, and removed checks.
 ### Test additional synthetic data
 
 Choose **Coverage suite** and enter a coverage seed to generate two distinct
-sample seeds. Each sample runs the six routine cases, five service reliability
-cases, and five payables policy cases with their existing fixtures and checks.
+sample seeds. Each sample runs the complete 22-case catalog. The coverage seed also
+picks one to three rate-limit responses for R1 while preserving its checks.
 The report shows both sample seeds and the coverage seed used to derive them.
 Use the same coverage seed to repeat the run while the catalog is unchanged.
 
@@ -220,8 +222,8 @@ report compares the before and proposed settings and includes its acceptance
 criteria.
 
 The runner records the active policy rules' SHA-256 and any model providers
-and versions observed in the trial trace. The default suite uses the
-deterministic runner and makes zero model calls. For build provenance, set
+and versions observed in the trial trace. The default suite uses the deterministic runner. Its fallback case uses
+a mock HTTP transport for both provider attempts. For build provenance, set
 `BREAKWATER_BUILD_REVISION` to the commit at server start. On Render the API
 also reads `RENDER_GIT_COMMIT`. Reports show unavailable metadata for older
 trials or builds without a recorded revision.
@@ -395,7 +397,10 @@ and compares the resulting decisions against the handwritten golden cases.
 It supports edits to the whole-percent price tolerance, payment thresholds in
 rupees, and rolling window in days within the Kestrel wording. Other wording
 requires review. A failed check marks the draft `blocked`. A passing draft is
-`ready_for_review`, and the runtime continues to use the bundled rules.
+`ready_for_review`. Approval activates the compiled rules for payment tools
+in the review session. The prototype records the active policy hash in its
+gateway trace. Select **Try a sample payment** to see the decision on a fresh
+synthetic invoice.
 
 Open **Policies** in the console, or visit `/?view=policies`. Compile the
 reference policy or edit its Markdown and compile your changes. Pick a clause

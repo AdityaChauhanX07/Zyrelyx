@@ -26,6 +26,7 @@ flowchart LR
 The synchronous runner saves trace evidence to SQLite. The durable worker
 runs the same scenario code and saves each trial and its trace to PostgreSQL.
 Both paths use the same report format.
+[Architecture image](docs/architecture.png)
 
 ## Run and inspect a trial
 
@@ -54,8 +55,9 @@ The Kestrel compiler understands the numbered clauses and selected numeric
 edits in the bundled Markdown. It builds draft rules, lints them, checks
 boundaries, and compares decisions with handwritten cases. The console lets
 reviewers compare expected and observed outcomes by clause. Reviews stay in
-an expiring session. Approval records the review decision, and runtime
-execution uses the bundled policy.
+an expiring session. Approval records the review decision and activates
+the immutable rule version within that session. The public sample uses a
+fresh synthetic world with the activated policy.
 [Compiler](backend/breakwater/policy/compiler.py) · [Expected decisions](policy/golden_cases.yaml)
 
 For local model-assisted selection, the model receives synthetic invoice IDs

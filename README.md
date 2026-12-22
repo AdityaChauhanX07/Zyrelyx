@@ -25,7 +25,8 @@ the recorded evidence. Bounded retries restored payment on all three test
 seeds, and all 18 routine trials still completed. [Evaluation](EVALUATION.md#r5-shadow-verification)
 
 **Review policy** lets you compile the bundled policy, inspect clause-level
-examples and boundary cases, and record a review decision for the draft.
+examples and boundary cases, and approve rules for this sandbox session.
+**Try a sample payment** shows the result under the approved version.
 **Run live quick suite** is available when the server has PostgreSQL. It runs
 eight fixed synthetic trials and links to a readiness report with traces.
 **Verify R5 live** compares a single attempt with bounded retries on all
@@ -88,6 +89,8 @@ scenarios. Each runs without model keys or a database service. [Evaluation](EVAL
 For code checks, run `uv run --locked pytest` from `backend/` and `npm run build`
 from `frontend/`. Set `BREAKWATER_TEST_POSTGRES_DSN` to a test database to include
 the PostgreSQL integration tests. The suite creates isolated test schemas.
+`make secret-scan` runs the same Gitleaks history scan as CI. Run
+`pre-commit install` if you use pre-commit and want staged changes scanned too.
 
 ## Project documentation
 

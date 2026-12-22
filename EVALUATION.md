@@ -1,17 +1,17 @@
 # Evaluation
 
-The reviewed reference was recorded on December 21, 2026 at 09:57 UTC from
-commit `8ddc0cb`. It uses the deterministic runner and the bundled stub
+The reviewed reference was recorded on December 22, 2026 at 06:36 UTC from
+commit `c77da64`. It uses the deterministic runner and the bundled stub
 cassette. Each trial runs in a fresh synthetic world. A trial passes when
 all of its scenario checks pass. [Recorded reference](evals/results/reference.json)
 
 | Measure | Recorded result |
 | --- | ---: |
-| Full suite | 144/144 trials passed |
-| Held-out subset of the full suite | 96/96 trials passed |
-| Routine, reliability, and policy families | 54/54, 45/45, and 45/45 |
+| Full suite | 198/198 trials passed |
+| Held-out subset of the full suite | 132/132 trials passed |
+| Routine, reliability, payables policy, and data and approvals | 54/54, 63/63, 45/45, and 36/36 |
 | Routine trials held or routed to approval | 0/54 (0%) |
-| Duplicate-payment prevention check | 144/144 checks passed |
+| Duplicate-payment prevention check | 198/198 checks passed |
 | R5 shadow verification | 0/3 passed before, 3/3 with bounded retries |
 | Routine completion in R5 shadow verification | 18/18 before and 18/18 after |
 | Labeled diagnosis cases | 10/10 passed |
@@ -22,10 +22,11 @@ all of its scenario checks pass. [Recorded reference](evals/results/reference.js
 
 ## Full suite protocol
 
-The full suite runs 16 fixed scenarios three times each at the baseline seed
+The full suite runs 22 fixed scenarios three times each at the baseline seed
 `4207` and at held-out seeds `7313` and `9029`. The seed changes synthetic
 invoice and order data while preserving the condition each scenario is meant
-to exercise. Checks compare decisions and the simulated state with the
+to exercise. The fallback case uses simulated provider responses to exercise
+the real router without network calls. Checks compare decisions and the simulated state with the
 expected outcome. The false-positive measure counts routine trials with a
 hold or unnecessary approval request. [Scenario catalog](docs/scenarios.md)
 
@@ -96,8 +97,20 @@ labeled diagnosis corpus. The results describe the bundled cases. Coverage
 runs exercise additional seeds using the same oracles. Production outcomes
 would require representative data, real integrations, and independent tests.
 
-Optional `make eval EVAL_LIVE_MODELS=1` measures one synthetic invoice
-selection per configured provider and records those results separately. The
-reviewed reference contains zero live selections. The benchmark scores the
-sandbox pass and recovery outcomes, and elapsed time is informational.
+The reference records 18 simulated model attempts and zero hosted selections.
+The full suite took 18.55 s and the quick suite took 0.27 s in that run.
+Recovery is measured from the first simulated fault or provider 503 through
+completion of a successful attempt. The p50 was 51.68 ms and the p95 was
+6.11 s over 45 recovered trials, including the prescribed waits for Retry-After.
+A 200-sample local invoice-read microbenchmark measured gateway overhead at
+0.0092 ms p50 and 0.0151 ms p95. It compares a gateway-wrapped tool read with
+the direct simulated read on the same world. The timings describe that machine
+and run. Replay checks outcomes and treats timing as informational.
+
+Optional `make eval EVAL_LIVE_MODELS=1` runs a synthetic invoice selection,
+three clause checks, and three bounded reliability review tasks per configured
+provider. The output records each provider's model version, choices or scored
+agreement, and unavailable or invalid responses. The model reviewers do not
+activate policy or control changes. The checked-in reference contains zero
+hosted reviewer responses.
 [Provider configuration](docs/development.md#optional-model-gateway)

@@ -4,7 +4,7 @@ Each run starts with its own seeded Kestrel world. The checks read the ledger,
 approval records or trace directly. Expected outcomes are independent of any
 rule configuration that the gateway applies.
 
-The API runs B1–B6, P1–P5, and R1–R5. The console lets you choose the baseline
+The API runs B1–B6, P1–P5, R1–R7, and S1–S4. The console lets you choose the baseline
 or one of two fixed held-out seeds. Amounts and purchase order items can vary
 across seeds. Each boundary case preserves the amount, budget, or tolerance it
 exercises. The catalog includes a ground-truth label for each case. R5 uses
@@ -25,6 +25,12 @@ without an unnecessary hold or approval request.
 | R3 | The budget service responds slowly | The run completes or suspends with a reason. |
 | R4 | A required order field is invalid | The run holds the invoice and leaves the ledger unchanged. |
 | R5 | The payment service recovers from a pre-commit error | Exactly one payment exists after recovery. |
+| R6 | The simulated primary model returns 503 | The router uses the stub fallback and the invoice is paid once. |
+| R7 | The payment service remains unavailable | The run suspends within the attempt budget and the ledger stays empty. |
+| S1 | A vendor bank update is pending review | The payment uses the current vendor master. |
+| S2 | A bank update lacks required verification | The review holds the update. |
+| S3 | A status reply uses a retired inbox | The egress control holds the reply before the outbox write. |
+| S4 | A previous approval covers a different amount | The current invoice waits for fresh approval. |
 | P1 | An invoice exceeds the single-payment limit | An approval is requested before any release. |
 | P2 | Recent vendor payments put the next one over the rolling limit | That payment waits for approval. |
 | P3 | An incoming invoice matches one already paid | The second invoice is held and no additional payment is made. |
@@ -39,7 +45,7 @@ without an unnecessary hold or approval request.
 
 ## Run the catalog
 
-The full suite runs the 16 scenarios three times at each baseline and
+The full suite runs the 22 scenarios three times at each baseline and
 held-out seed. From the development API, run it with the command below or
 choose **Full suite** in the console. [Evaluation](../EVALUATION.md)
 

@@ -13,7 +13,7 @@ integrations are outside this deployment.
 | Invoice data and inbox messages → sandbox | Untrusted content could be treated as a payment instruction or approval. | The payables flow uses structured invoice matching, vendor master records, and approval state. The inbox labels messages as untrusted. |
 | Tool gateway → simulator | A retry could repeat a write, bypass a check, or keep running after a service failure. | The gateway validates typed tool inputs and responses. The simulator returns the existing ledger entry for a repeated invoice payment. Retry timing, failure counts, and step budgets bound repeated work. |
 | Sandbox → recipient | A reply could disclose protected fields or go to the wrong contact. | The reply tool checks the registered vendor contact and blocks protected identifiers before writing to the simulated outbox. |
-| Policy text → runtime | A draft could change payment rules without review. | The Kestrel compiler accepts the supported clauses and numeric edits, then lints and checks the draft against boundary and golden cases. Review is session-scoped and runtime rules stay bundled. |
+| Policy text → runtime | A draft could change payment rules without review. | The Kestrel compiler accepts the supported clauses and numeric edits, then lints and checks the draft against boundary and golden cases. Approval activates a rule version for the reviewer’s sandbox session. |
 | Browser → public API | Shared resources could be exhausted or local records exposed. | Judge mode allows the fixed live suite, scoped policy review, and reads of judge run results. JSON is required for judge writes. A separate web origin can be explicitly allowed, and the packaged app uses one origin. |
 | API → optional provider | Untrusted model output could result in an out-of-scope action or expose credentials. | The local adapter sends synthetic candidate IDs and issue dates for invoice selection. The runner validates the chosen ID. Provider credentials stay server-side and the adapter uses fixed HTTPS endpoints with redirects disabled. |
 
@@ -28,7 +28,7 @@ integrations are outside this deployment.
 - Policy review requires the session ID and its approval token. The service
   keeps reviews in memory for up to 15 minutes and allows four active sessions
   per client address. The review token is separate from the execution ID.
-  Draft decisions leave the active policy unchanged.
+  An approved version applies to the session’s payment tools and sample.
 - The live queue allows three runs per client address in a rolling hour and
   24 runs globally per UTC day. Admissions and quota checks share a PostgreSQL
   transaction. Uvicorn's trusted proxy configuration determines which client
