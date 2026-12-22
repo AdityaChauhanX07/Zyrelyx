@@ -109,5 +109,4 @@ and the post-deploy smoke test. [Render Blueprint](render.yaml) ·
 - [Architecture](ARCHITECTURE.md) and [diagram](docs/architecture.png)
 - [Scenario catalog](docs/scenarios.md) and [Kestrel finance policy](policy/kestrel-finance-policy.md)
 - [Threat model](THREAT_MODEL.md)
-- [Devpost write-up](docs/devpost.md) and [demo script](docs/demo-script.md)
 - [Credits](CREDITS.md) and [MIT License](LICENSE)
