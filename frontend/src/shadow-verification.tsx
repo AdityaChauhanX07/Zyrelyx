@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { ApiError, apiHref, requestJson } from "./api";
 import type { Scenario, ScenarioRun, ShadowReport } from "./api";
 import { variantLabels, words } from "./labels";
-import { RunReport } from "./run-report";
+import { ReportLink, RunReport } from "./run-report";
 import { TrialMarks } from "./trial-marks";
 
 type ShadowView =
@@ -206,9 +206,12 @@ export function ShadowResults({ report, scenarios = [], onOpen }: {
       <section className="panel" aria-labelledby="shadow-title">
         <div className="panel-heading">
           <h2 id="shadow-title">{report.target_scenario} by seed</h2>
-          <span className="result-badge" role="status" data-passed={report.accepted}>
-            {report.accepted ? "Verified" : "Verification blocked"}
-          </span>
+          <div className="verdict">
+            <span className="result-badge" role="status" data-passed={report.accepted}>
+              {report.accepted ? "Verified" : "Verification blocked"}
+            </span>
+            {report.report_id && <ReportLink id={report.report_id} className="outline" />}
+          </div>
         </div>
         {title && <p className="muted">{title}</p>}
         <SeedTable cases={targeted} sourceVariant={report.source_variant} onOpen={onOpen} />

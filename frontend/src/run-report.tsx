@@ -68,6 +68,12 @@ function Provenance({ saved }: { saved: ReadinessReport }) {
   );
 }
 
+export function ReportLink({ id, className }: { id: string; className?: string }) {
+  return (
+    <a className={className} href={apiHref(`/api/reports/${id}?format=html`)} target="_blank" rel="noreferrer">Open full report</a>
+  );
+}
+
 export function RunReport({ id }: { id: string }) {
   const [view, setView] = useState<ReportView>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -89,7 +95,7 @@ export function RunReport({ id }: { id: string }) {
       <div className="panel-heading">
         <h2 id={`report-${id}`}>Readiness report</h2>
         <div className="report-links">
-          <a href={apiHref(`/api/reports/${id}?format=html`)} target="_blank" rel="noreferrer">Open full report</a>
+          <ReportLink id={id} />
           <a href={apiHref(`/api/reports/${id}?download=true`)}>Download JSON</a>
         </div>
       </div>

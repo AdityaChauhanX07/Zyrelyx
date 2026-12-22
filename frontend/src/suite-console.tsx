@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { requestJson } from "./api";
 import type { DurableRun, Scenario, ScenarioTrials, ScenarioVariant, SeedSelection, SuiteDefinition, SuiteRun } from "./api";
 import { variantLabels, words } from "./labels";
-import { RunReport } from "./run-report";
+import { ReportLink, RunReport } from "./run-report";
 import { useSuiteRun } from "./suite-run";
 import { TrialInspector } from "./trial-inspector";
 import { TrialMarks } from "./trial-marks";
@@ -210,10 +210,13 @@ function SuiteGrid({ report, catalog, stopped, onSelect }: GridProps) {
     <section className="panel" aria-labelledby="suite-grid-title">
       <div className="panel-heading">
         <h2 id="suite-grid-title">{suiteLabels[report.suite_id] ?? report.suite_id} results</h2>
-        <p className="verdict" role="status">
-          <span className="result-badge" data-passed="true">{report.passed_trials} passed</span>
-          <span className="result-badge" data-passed={report.failed_trials ? false : undefined}>{report.failed_trials} failed</span>
-        </p>
+        <div className="verdict">
+          <p className="verdict" role="status">
+            <span className="result-badge" data-passed="true">{report.passed_trials} passed</span>
+            <span className="result-badge" data-passed={report.failed_trials ? false : undefined}>{report.failed_trials} failed</span>
+          </p>
+          {report.report_id && <ReportLink id={report.report_id} className="outline" />}
+        </div>
       </div>
       {isCoverage && <p className="muted">Coverage seed {report.coverage_seed}</p>}
       <div className="suite-grid-scroll" tabIndex={0} role="region" aria-label="Scenario and seed results">
