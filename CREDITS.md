@@ -19,6 +19,7 @@ system fonts.
 - [pytest](https://docs.pytest.org/), [pytest-asyncio](https://pytest-asyncio.readthedocs.io/), and [Hypothesis](https://hypothesis.readthedocs.io/) support test and boundary coverage. [Ruff](https://docs.astral.sh/ruff/) and [mypy](https://mypy-lang.org/) check the Python code.
 - [Docker](https://www.docker.com/) packages the app from the Node.js, Python, and uv images. [Render](https://render.com/) is the target for the checked-in deployment Blueprint.
 - [GitHub Actions](https://github.com/features/actions) runs checks using [checkout](https://github.com/actions/checkout), [setup-node](https://github.com/actions/setup-node), and [setup-uv](https://github.com/astral-sh/setup-uv).
+- [Gitleaks](https://github.com/gitleaks/gitleaks) scans commit history in CI and staged changes through [pre-commit](https://pre-commit.com/).
 - [Mermaid](https://mermaid.js.org/) renders the architecture diagram in the documentation.
 
 ## Model services and recordings
