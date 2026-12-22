@@ -58,8 +58,17 @@ class Suite:
             if coverage_seed is None:
                 coverage_seed = self.default_coverage_seed
             samples = coverage_seeds(coverage_seed)
+            rate_limit_count = Random(coverage_seed).randint(1, 3)
             scenarios = tuple(
-                scenario.model_copy(update={"held_out_seeds": samples}) for scenario in scenarios
+                scenario.model_copy(
+                    update={
+                        "held_out_seeds": samples,
+                        "fault_count": rate_limit_count
+                        if scenario.fault_profile == "invoice_rate_limit"
+                        else scenario.fault_count,
+                    }
+                )
+                for scenario in scenarios
             )
         elif coverage_seed is not None:
             raise InvalidSuiteSeeds("coverage_seed requires the coverage suite")

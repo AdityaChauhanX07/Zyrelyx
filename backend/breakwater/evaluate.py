@@ -16,6 +16,7 @@ from .cassettes import CassetteStore
 from .eval_diagnosis import DiagnosisReport, evaluate_diagnosis
 from .eval_performance import Performance, measure_performance
 from .eval_policy_review import ClauseReview, review_policy
+from .eval_role_review import RoleReview, review_reliability_roles
 from .models import (
     ModelQuotaExhausted,
     ModelRequestRejected,
@@ -334,14 +335,17 @@ async def main() -> int:
     result, performance = await evaluate(store, cassettes)
     live = []
     reviews: list[ClauseReview] = []
+    role_reviews: list[RoleReview] = []
     if providers:
         async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
             live = await measure_live_selections(store, cassettes, providers, client)
             draft = compile_policy(REFERENCE_POLICY)
             for provider in providers:
                 trace = ExecutionTrace()
-                reviews.extend(await review_policy(draft, ModelRouter(client, (provider,)), trace))
+                router = ModelRouter(client, (provider,))
+                reviews.extend(await review_policy(draft, router, trace))
                 store.save(trace)
+                role_reviews.extend(await review_reliability_roles(router, store))
     metrics = asdict(result)
     matches_reference = expected is None or canonical_json(metrics) == canonical_json(expected)
     write_results(
@@ -358,6 +362,16 @@ async def main() -> int:
             "live_selections": [asdict(score) for score in live],
             "live_policy_reviews": [
                 {**asdict(review), "agrees": review.agrees} for review in reviews
+            ],
+            "live_role_reviews": [
+                {
+                    **asdict(review),
+                    "review_trace_id": str(review.review_trace_id)
+                    if review.review_trace_id
+                    else None,
+                    "evidence_trace_id": str(review.evidence_trace_id),
+                }
+                for review in role_reviews
             ],
         },
     )

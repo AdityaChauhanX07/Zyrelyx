@@ -76,6 +76,7 @@ async def review_policy(
             max_completion_tokens=256,
         )
         model = provider.model
+        error: str | None
         try:
             _, completion = await router.complete(request, trace)
             model = completion.model

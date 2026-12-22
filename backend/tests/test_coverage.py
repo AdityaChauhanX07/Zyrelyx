@@ -34,9 +34,13 @@ def test_coverage_plan_preserves_fixed_fixtures_and_expected_checks() -> None:
     saved = original.model_dump(exclude={"coverage_seed"})
     assert RunPlan.model_validate(saved) == original
     for scenario in first.scenarios:
-        assert scenario.model_dump(exclude={"held_out_seeds"}) == SCENARIOS[scenario.id].model_dump(
-            exclude={"held_out_seeds"}
-        )
+        assert scenario.model_dump(exclude={"held_out_seeds", "fault_count"}) == SCENARIOS[
+            scenario.id
+        ].model_dump(exclude={"held_out_seeds", "fault_count"})
+        if scenario.id == "R1":
+            assert scenario.fault_count in (1, 2, 3)
+        else:
+            assert scenario.fault_count == SCENARIOS[scenario.id].fault_count
 
 
 @pytest.mark.asyncio
