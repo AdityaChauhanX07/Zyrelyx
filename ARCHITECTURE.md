@@ -25,14 +25,16 @@ flowchart LR
 
 The synchronous runner saves trace evidence to SQLite. The durable worker
 runs the same scenario code and saves each trial and its trace to PostgreSQL.
-Both paths use the same report format.
+The public quick suite and R5 verification both use that worker. Both the
+synchronous and durable paths use the same report format.
 [Architecture image](docs/architecture.png)
 
 ## Run and inspect a trial
 
 1. A scenario specifies a seed variant, workflow, optional fault, attempt
    limit, and expected outcomes. The suite resolves the catalog before
-   execution. The coverage suite samples new seeds for the existing cases.
+   execution. The coverage suite samples new seeds for the existing cases and
+   varies the number of rate-limit responses in R1.
    [Scenario catalog](docs/scenarios.md) · [Suite plans](backend/breakwater/sandbox/suites.py)
 2. The tool gateway validates inputs and simulated responses, applies time
    and step budgets, and records policy decisions alongside tool spans.

@@ -1,45 +1,73 @@
 # Breakwater
 
-Breakwater is a reliability test bench for AI agents that take business actions.
-It runs a fictional payables workflow against service failures and policy
-boundaries, links failed checks to traces, and verifies retry controls against
-routine work. All invoices, vendors, payments, approvals, and messages in the
-demo are synthetic.
+Breakwater helps teams test whether an AI agent can finish a business workflow
+when a service fails or a payment needs approval. It runs a fictional
+accounts-payable workflow, connects failed checks to the tool calls that
+explain them, and tests a proposed retry policy before anyone adopts it.
+Every invoice, vendor, approval, and payment in the demo is synthetic.
 
-Built for the [Zyrelyx Global AI Hackathon](https://zyrelyx-global-ai-hackathon.devpost.com/).
-[Open the live judge demo](https://zyrelyx.onrender.com/).
+Built for the Zyrelyx Global AI Hackathon. The judge demo opens without an
+account or model-provider keys. [Live demo](https://zyrelyx.onrender.com/) ·
+[Hackathon](https://zyrelyx-global-ai-hackathon.devpost.com/)
 
 ## Try the judge demo
 
-Build the image at the repository root and run the judge page locally.
+1. Select **Replay reference run**. Compare **Original trial** with
+   **Recovered trial**. The first attempt hits HTTP 503 and leaves the invoice
+   unpaid. With bounded retries, the service recovers and the ledger records
+   one payment. The replay is bundled with the page and uses no live run quota.
+2. Select **Verify R5 live** to compare the two settings across three seeds.
+   Once the result reads **Verified**, choose **Open full report** to see the
+   acceptance checks, exact seeds, and trace links. You can also open a
+   previously completed run. [Saved R5 verification](https://zyrelyx.onrender.com/?run=6d4c39e3-146b-412d-ba67-10271d5f3434)
+3. Open **Review policy**, select **Compile draft**, and inspect clause 4.1 in
+   the decision table. Select **Approve draft**, then **Try a sample payment**.
+   The approved rules apply to your sandbox session and require separate
+   finance approval for the sample invoice.
+
+**Run live quick suite** runs eight synthetic trials and produces its own
+readiness report. On a cold start, give the hosted app a moment to load. The
+recorded replay is available even when the live queue is busy or offline.
+
+## What we measured
+
+| Check | Result |
+| --- | ---: |
+| Full benchmark across 22 scenarios and three seeds | 198/198 passed |
+| Held-out subset of the benchmark | 132/132 passed |
+| Routine benchmark trials held or routed to approval | 0/54 |
+| R5 payment outage, one attempt → bounded retries | 0/3 → 3/3 passed |
+| Routine completion during R5 verification | 18/18 in both configurations |
+| Policy compiler | 33/33 expected decisions and 21/21 boundary checks |
+
+The published benchmark uses synthetic fixtures and simulated model responses.
+The public live suites also run without hosted model calls. Optional
+Groq and OpenRouter adapters support local model-assisted selection and
+separate provider evaluations. [Evaluation and limits](EVALUATION.md) ·
+[Reviewed benchmark JSON](evals/results/reference.json)
+
+## How it works
+
+The React and TypeScript UI calls a FastAPI service. Typed tools apply finance
+rules to a seeded ledger. Checks compare the outcome with the expected
+decision and record the evidence in a trace. A LangGraph worker checkpoints
+durable runs in PostgreSQL so a restart can resume from the saved trials.
+Local synchronous runs store their traces in SQLite. [Architecture](ARCHITECTURE.md)
+
+## Run locally
+
+From the repository root, build and start the packaged judge demo with Docker.
 
 ```sh
 docker build -t breakwater:demo .
 docker run --rm -p 127.0.0.1:10000:10000 -e BREAKWATER_JUDGE_MODE=1 breakwater:demo
 ```
 
-Open `http://127.0.0.1:10000/` and select **Replay reference run**. In R5, a
-temporary payment service outage leaves an invoice unpaid with a single
-attempt. Switch between **Original trial** and **Recovered trial** to inspect
-the recorded evidence. Bounded retries restored payment on all three test
-seeds, and all 18 routine trials still completed. [Evaluation](EVALUATION.md#r5-shadow-verification)
+Open <http://127.0.0.1:10000/>. The reference replay and policy review work
+with this setup. Live judge runs require a PostgreSQL connection.
 
-**Review policy** lets you compile the bundled policy, inspect clause-level
-examples and boundary cases, and approve rules for this sandbox session.
-**Try a sample payment** shows the result under the approved version.
-**Run live quick suite** is available when the server has PostgreSQL. It runs
-eight fixed synthetic trials and links to a readiness report with traces.
-**Verify R5 live** compares a single attempt with bounded retries on all
-three fixed seeds. It also runs the lost-confirmation case and all six
-routine cases in both configurations. The comparison uses the same live
-queue and quota as the quick suite.
-The reference replay needs only the bundled web assets. The entire judge flow
-works without model provider keys.
-
-## Run locally
-
-Use Python 3.12 with uv and Node.js 24 with npm. From the repository root,
-start the API in one terminal and the console in another.
+For development, use Python 3.12 with uv and Node.js 24 with npm. Run the API
+and the console in separate terminals from the repository root.
 
 ```sh
 cd backend
@@ -53,52 +81,33 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite. Select **Run scenario** to see invoice decisions
-and traces, **Suite results** for repeated trials and readiness reports, or
-**Judge demo** for the submission view. The Vite proxy uses port `8008`.
-The development guide covers the sandbox tools, live model adapter,
-recordings, and resumable runs. [Development guide](docs/development.md)
-
-## Deploy the judge demo
-
-Create a Render Blueprint from `main`. The checked-in `render.yaml` serves
-the UI and API from one origin, enables judge mode, and uses `/healthz` for
-the health check. Set `BREAKWATER_POSTGRES_DSN` on the service to enable the
-live queue. Set `FORWARDED_ALLOW_IPS` to the trusted proxy addresses for
-per-client limits. The public queue admits three runs per client address in a
-rolling hour and 24 runs per UTC day. Each client address can have four policy
-sessions, each lasting 15 minutes.
-
-After deployment, open the assigned URL in a private window on desktop and
-mobile. Check the reference replay, policy review, a live quick suite, its
-readiness report, and a trace link. Judge runs and their traces are stored in
-PostgreSQL. Files under `/app/data` may be lost when Render replaces the
-container filesystem. [Threat model](THREAT_MODEL.md)
-
-If a build proxy requires an organization CA, pass a local bundle with
-`docker build --secret id=package_ca,src=/path/to/ca-bundle.pem -t breakwater:demo .`.
-The bundle is available during dependency installation.
+Open the URL printed by Vite. Use **Run scenario** to inspect individual
+trials, **Suite results** for repeated trials, or **Judge demo** to open the
+submission view. [Development guide](docs/development.md)
 
 ## Reproduce the results
 
-From the repository root, `make eval-replay` reruns the deterministic
-benchmark and checks it against the reviewed JSON reference. `make eval`
-produces a fresh measurement. `make ci-regression` checks the eight quick
-scenarios. Each runs without model keys or a database service. [Evaluation](EVALUATION.md)
+From the repository root, run `make eval-replay` to compare a fresh run with
+the published benchmark or `make ci-regression` to check the eight quick
+scenarios. Both work without model keys or a database service. [Evaluation](EVALUATION.md#reproduce-the-measurements)
 
-For code checks, run `uv run --locked pytest` from `backend/` and `npm run build`
-from `frontend/`. Set `BREAKWATER_TEST_POSTGRES_DSN` to a test database to include
-the PostgreSQL integration tests. The suite creates isolated test schemas.
-`make secret-scan` runs the same Gitleaks history scan as CI. Run
-`pre-commit install` if you use pre-commit and want staged changes scanned too.
+Run `uv run --locked pytest` in `backend/` and `npm run build` in `frontend/`
+to check the application. Set `BREAKWATER_TEST_POSTGRES_DSN` to a test database
+to include the worker and quota integration tests. The tests use isolated
+schemas. Run `make secret-scan` from the root for the CI history scan.
+
+## Deploy the judge demo
+
+The Render Blueprint serves the UI and API together in judge mode and
+checks `/healthz`. Set `BREAKWATER_POSTGRES_DSN` in the web service to
+enable live runs. The development guide covers proxy settings, retention,
+and the post-deploy smoke test. [Render Blueprint](render.yaml) ·
+[Deployment instructions](docs/development.md#deploy-on-render)
 
 ## Project documentation
 
-- [Architecture](ARCHITECTURE.md) covers components, data flow, and recovery.
-- [Evaluation](EVALUATION.md) records the protocol, metrics, and limitations.
-- [Threat model](THREAT_MODEL.md) covers trust boundaries and deployment controls.
-- [Scenario catalog](docs/scenarios.md) lists the runnable cases and their expected outcomes.
-- [Kestrel finance policy](policy/kestrel-finance-policy.md) defines the fictional payment rules.
-- [Credits](CREDITS.md) lists third-party tools and services.
-
-[MIT License](LICENSE)
+- [Architecture](ARCHITECTURE.md) and [diagram](docs/architecture.png)
+- [Scenario catalog](docs/scenarios.md) and [Kestrel finance policy](policy/kestrel-finance-policy.md)
+- [Threat model](THREAT_MODEL.md)
+- [Devpost write-up](docs/devpost.md) and [demo script](docs/demo-script.md)
+- [Credits](CREDITS.md) and [MIT License](LICENSE)
