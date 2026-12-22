@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { requestJson } from "./api";
 import type { Scenario, ScenarioRun, ScenarioVariant } from "./api";
+import { decisionLabel, words } from "./labels";
 import { Masthead } from "./masthead";
 import { PolicyConsole } from "./policy-console";
-import { decisionLabel, RunDetails, words } from "./run-result";
+import { RunDetails } from "./run-result";
 import { SuiteConsole } from "./suite-console";
 import "./style.css";
 

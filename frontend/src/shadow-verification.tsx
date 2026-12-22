@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, apiHref, requestJson } from "./api";
 import type { ScenarioTrials, ShadowReport } from "./api";
+import { variantLabels } from "./labels";
 
 type ShadowView =
   | { phase: "idle" | "running" }
@@ -12,11 +13,6 @@ const criterionLabels: Record<string, string> = {
   target_recovered: "All target trials passed",
   no_regressions: "Other checks held",
   benign_preserved: "Routine completion preserved",
-};
-const variantLabels = {
-  baseline: "Baseline",
-  "held-out-1": "Held-out 1",
-  "held-out-2": "Held-out 2",
 };
 
 function TrialResults({ result }: { result: ScenarioTrials }) {

@@ -109,6 +109,13 @@ export interface ExecutionTrace {
     outcome: string;
     reference: string | null;
     http_status: number | null;
+    monotonic_start_ns?: number | null;
+    retry_after_seconds?: number | null;
+    policy_effect?: string | null;
+    rule_ids?: string[] | null;
+    check_detail?: string | null;
+    provider?: string | null;
+    model?: string | null;
   }[];
 }
 

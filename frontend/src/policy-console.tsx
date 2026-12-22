@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, requestJson } from "./api";
-import { words } from "./run-result";
+import { label } from "./labels";
 
 const REVIEW_PATH = "/api/policies/reviews";
 
@@ -54,11 +54,6 @@ type Session = { id: string; approval_token: string };
 const rupees = new Intl.NumberFormat("en-IN", {
   style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2,
 });
-
-function label(id: string) {
-  const text = words(id);
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
 
 function formatFact(name: string, value: Fact): string {
   if (value === null) return "None";

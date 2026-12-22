@@ -1,44 +1,24 @@
 import { useEffect, useState } from "react";
 import { apiHref, requestJson } from "./api";
 import type { EvidenceSpan, ExecutionTrace, ScenarioRun, TraceFindings, TraceProposals } from "./api";
+import { checkLabel, decisionLabel, words } from "./labels";
 import { ShadowVerification } from "./shadow-verification";
+import { defaultSpan, spanAnchor, TraceView } from "./trace-view";
 
-type TraceView = { phase: "loading" | "error" } | { phase: "ready"; trace: ExecutionTrace };
+type TraceLoad = { phase: "loading" | "error" } | { phase: "ready"; trace: ExecutionTrace };
 type FindingsView = { phase: "loading" | "error" } | { phase: "ready"; report: TraceFindings };
 type ProposalsView = { phase: "loading" | "error" } | { phase: "ready"; report: TraceProposals };
 
-export const decisionLabel = {
-  paid: "Paid",
-  held: "Held",
-  approval_required: "Approval required",
-  suspended: "Suspended",
-  replied: "Replied",
-};
-
-export function words(value: string) {
-  return value.replaceAll("_", " ");
-}
-
-function checkLabel(name: string) {
-  return name.startsWith("disposition:")
-    ? `Invoice ${name.slice("disposition:".length)}`
-    : words(name);
-}
-
-function spanAnchor(traceId: string, position: number) {
-  return `trace-${traceId}-span-${position + 1}`;
-}
-
 interface RunResultProps {
   result: ScenarioRun;
-  trace: TraceView;
+  trace: TraceLoad;
   retryTrace?: () => void;
   recordedFindings?: TraceFindings;
   showProposals?: boolean;
 }
 
 export function RunDetails({ result, showProposals }: { result: ScenarioRun; showProposals?: boolean }) {
-  const [trace, setTrace] = useState<TraceView>({ phase: "loading" });
+  const [trace, setTrace] = useState<TraceLoad>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -73,7 +53,9 @@ export function RecordedRunDetails({
 }
 
 function RunResult({ result, trace, retryTrace, recordedFindings, showProposals = true }: RunResultProps) {
+  const [selected, setSelected] = useState<number | null>(null);
   const passing = result.checks.filter((check) => check.passed).length;
+  const spans = trace.phase === "ready" ? trace.trace.spans : [];
   return (
     <>
       <section className="panel" aria-labelledby="result-title">
@@ -115,16 +97,21 @@ function RunResult({ result, trace, retryTrace, recordedFindings, showProposals 
       </section>
       {!result.passed && (
         <RunFindings traceId={result.trace_id} recorded={recordedFindings} showProposals={showProposals}
-          spans={trace.phase === "ready" ? trace.trace.spans : []} />
+          spans={spans} onSelect={setSelected} />
       )}
       <section className="panel" aria-labelledby="trace-title">
         <div className="panel-heading">
           <h2 id="trace-title">Execution trace</h2>
           {trace.phase === "ready" && (
-            <span className="muted">{trace.trace.spans.length} spans</span>
+            <span className="muted">{spans.length} spans</span>
           )}
         </div>
-        <p className="trace-id mono">{result.trace_id}</p>
+        <p className="trace-id">
+          <span className="mono">{result.trace_id}</span>
+          {retryTrace && (
+            <a href={apiHref(`/api/traces/${result.trace_id}`)} target="_blank" rel="noreferrer">Trace JSON</a>
+          )}
+        </p>
         {trace.phase === "loading" && <p role="status">Loading trace…</p>}
         {trace.phase === "error" && (
           <>
@@ -134,21 +121,7 @@ function RunResult({ result, trace, retryTrace, recordedFindings, showProposals 
         )}
         {trace.phase === "ready" && (
           <>
-            <ol className="span-list">
-              {trace.trace.spans.map((span, index) => (
-                <li key={index} id={spanAnchor(trace.trace.id, index)} tabIndex={-1} data-outcome={span.outcome}>
-                  <div>
-                    <span className="span-kind">{span.kind}</span>
-                    <strong className="mono">{span.name}</strong>
-                    {span.reference && <span className="span-reference mono">{span.reference}</span>}
-                  </div>
-                  <div className="span-result">
-                    <span>{words(span.outcome)}{span.http_status && ` · HTTP ${span.http_status}`}</span>
-                    <span className="mono">{span.duration_ms.toFixed(1)} ms</span>
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <TraceView trace={trace.trace} selected={selected ?? defaultSpan(spans)} onSelect={setSelected} />
             <details>
               <summary>Raw JSON</summary>
               <pre tabIndex={0}>{JSON.stringify(trace.trace, null, 2)}</pre>
@@ -160,18 +133,25 @@ function RunResult({ result, trace, retryTrace, recordedFindings, showProposals 
   );
 }
 
-type TraceContext = { traceId: string; spans: ExecutionTrace["spans"] };
+type TraceContext = {
+  traceId: string;
+  spans: ExecutionTrace["spans"];
+  onSelect: (position: number) => void;
+};
 
-function EvidenceLinks({ traceId, spans, evidence }: TraceContext & { evidence: EvidenceSpan[] }) {
+function EvidenceLinks({ traceId, spans, onSelect, evidence }: TraceContext & { evidence: EvidenceSpan[] }) {
   return (
     <ul className="finding-evidence" aria-label="Evidence spans">
       {evidence.map(({ position, name }) => {
         const id = spanAnchor(traceId, position);
-        const label = `Span ${position + 1} · ${checkLabel(name)}`;
+        const label = `Span ${position + 1}, ${checkLabel(name)}`;
         return (
           <li key={position}>
             {spans[position]?.name === name ? (
-              <a href={`#${id}`} onClick={() => document.getElementById(id)?.focus({ preventScroll: true })}>
+              <a href={`#${id}`} onClick={() => {
+                onSelect(position);
+                document.getElementById(id)?.focus({ preventScroll: true });
+              }}>
                 {label}
               </a>
             ) : (
@@ -186,7 +166,7 @@ function EvidenceLinks({ traceId, spans, evidence }: TraceContext & { evidence: 
   );
 }
 
-function RunFindings({ traceId, spans, recorded, showProposals }: TraceContext & {
+function RunFindings({ traceId, spans, onSelect, recorded, showProposals }: TraceContext & {
   recorded?: TraceFindings; showProposals: boolean;
 }) {
   const [view, setView] = useState<FindingsView>(
@@ -235,20 +215,21 @@ function RunFindings({ traceId, spans, recorded, showProposals }: TraceContext &
                 <h3 className="check-name">{checkLabel(finding.check)}</h3>
                 <p>{finding.summary}</p>
                 <p className="muted">{finding.detail}</p>
-                <EvidenceLinks traceId={traceId} spans={spans} evidence={finding.evidence} />
+                {finding.missing_control && <p>Missing control: <strong>{words(finding.missing_control)}</strong></p>}
+                <EvidenceLinks traceId={traceId} spans={spans} onSelect={onSelect} evidence={finding.evidence} />
               </li>
             ))}
           </ul>
         )}
       </section>
       {showProposals && !recorded && findings.some((finding) => finding.missing_control) && (
-        <RunProposals traceId={traceId} spans={spans} />
+        <RunProposals traceId={traceId} spans={spans} onSelect={onSelect} />
       )}
     </>
   );
 }
 
-function RunProposals({ traceId, spans }: TraceContext) {
+function RunProposals({ traceId, spans, onSelect }: TraceContext) {
   const [view, setView] = useState<ProposalsView>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -283,9 +264,9 @@ function RunProposals({ traceId, spans }: TraceContext) {
             {view.report.proposals.map(({ check, control, parameters, rationale, expected_effect, evidence }) => (
               <li key={`${check}:${control}`}>
                 <h3>Restore bounded retries</h3>
-                <p className="muted">{checkLabel(check)} · {words(parameters.tool)}</p>
+                <p className="muted">{checkLabel(check)}, {words(parameters.tool)}</p>
                 <p>{rationale}</p>
-                <dl className="proposal-settings">
+                <dl className="fact-list">
                   <div><dt>Invoice attempts</dt><dd>Up to {parameters.max_attempts}</dd></div>
                   <div><dt>Rate limits</dt><dd>{parameters.honor_retry_after ? "Honor Retry-After" : "Use backoff"}</dd></div>
                   <div>
@@ -294,7 +275,7 @@ function RunProposals({ traceId, spans }: TraceContext) {
                   </div>
                   <div><dt>Expected effect</dt><dd>{expected_effect}</dd></div>
                 </dl>
-                <EvidenceLinks traceId={traceId} spans={spans} evidence={evidence} />
+                <EvidenceLinks traceId={traceId} spans={spans} onSelect={onSelect} evidence={evidence} />
                 <ShadowVerification traceId={traceId} check={check} />
               </li>
             ))}

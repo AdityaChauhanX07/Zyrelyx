@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { apiHref, requestJson } from "./api";
 import type { DurableRun, Scenario, ScenarioTrials, ScenarioVariant, SeedSelection, SuiteDefinition, SuiteRun } from "./api";
+import { variantLabels } from "./labels";
 import { RunDetails } from "./run-result";
 import { useSuiteRun } from "./suite-run";
 
@@ -10,11 +11,6 @@ type SuiteOptions = { id: string; trials: number; seeds: SeedSelection; coverage
 const suiteLabels: Record<string, string> = {
   quick: "Quick suite", full: "Full suite", regression: "Regression suite", coverage: "Coverage suite",
   shadow: "R5 shadow verification",
-};
-const variantLabels: Record<ScenarioVariant, string> = {
-  baseline: "Baseline",
-  "held-out-1": "Held-out 1",
-  "held-out-2": "Held-out 2",
 };
 const resultLabels = { pending: "In progress", passed: "Passed", failed: "Failed", flaky: "Flaky" };
 const runLabels = { queued: "Queued", running: "Running", completed: "Completed", failed: "Stopped" };
