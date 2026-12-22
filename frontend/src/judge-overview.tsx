@@ -121,19 +121,21 @@ export function Overview({ original, recovered, recorded, onReplay, live }: {
   const { invoice_id: invoice } = original.result.invoices[0];
   return (
     <main className="suite-workspace">
-      <section className="panel" aria-labelledby="overview-title">
+      <section className="panel overview" aria-labelledby="overview-title">
         <h1 id="overview-title">One HTTP {fault?.http_status} from the payment service left invoice {invoice} unpaid.</h1>
         <p className="judge-description">
           The payables agent made a single attempt and stopped. Allowed a bounded retry, it tried again and paid the
           invoice once. Breakwater caused the outage, read the ledger to see what happened, and tested the fix.
         </p>
+        <div className="replay-action">
+          <button type="button" className="primary" onClick={onReplay}>Replay reference run</button>
+          <p className="muted">
+            <strong>Recorded replay</strong> from {recorded}, bundled with this page. No login or API keys.
+          </p>
+        </div>
         <div className="slips">
           <PaymentSlip title="Single attempt" trial={original} />
           <PaymentSlip title="Bounded retries" trial={recovered} />
-        </div>
-        <div className="replay-action">
-          <button type="button" className="primary" onClick={onReplay}>Replay reference run</button>
-          <p className="muted">Recorded {recorded} and bundled with this page. No login or API keys.</p>
         </div>
       </section>
       <LiveRuns {...live} />

@@ -229,7 +229,8 @@ select:disabled, input:disabled { background: var(--soft); color: var(--muted); 
 .slip dt { flex: none; color: var(--muted); }
 .slip dd { text-align: right; }
 mark { padding: 0.05rem 0.35rem; border-radius: 0.2rem; background: #fbd5cf; color: #7d180f; font-weight: 500; }
-.replay-action { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin-top: 1.5rem; }
+.overview { display: flex; flex-direction: column; }
+.replay-action { display: flex; flex-wrap: wrap; order: 1; align-items: center; gap: 0.6rem 1rem; margin-top: 1.5rem; }
 .replay-action .primary { min-height: 2.5rem; padding-inline: 1.1rem; }
 .action-list { margin-top: 0.6rem; padding: 0; border-top: 1px solid var(--border); list-style: none; }
 .action-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem 2rem; padding-block: 0.75rem; border-bottom: 1px solid var(--border); }
@@ -443,6 +444,7 @@ progress::-moz-progress-bar { background: var(--ink); }
   .work-area { padding-inline-start: 0; }
   .check-list li, .invoice-list li { grid-template-columns: minmax(0, 1fr) auto; }
   .check-list p, .invoice-list li > div { grid-row: 2; grid-column: 1 / -1; }
+  .replay-action { order: 0; }
   .action-list li { flex-direction: column; align-items: stretch; }
   .published > div { grid-template-columns: minmax(0, 1fr); }
   .fault-column { display: none; }
@@ -465,8 +467,11 @@ progress::-moz-progress-bar { background: var(--ink); }
   .span-list { max-height: 17rem; overflow-y: auto; border-right: 0; border-bottom: 1px solid var(--border); }
   .span-details { position: static; padding-inline-start: 0; }
 }
+@media (max-width: 560px) {
+  .replay-action .primary { width: 100%; }
+}
 @media (pointer: coarse) {
-  .outline, .primary, select, input[type="number"], .work-nav button, .work-nav a, .suite-cell, .trial-picker button { min-height: 2.75rem; }
+  .outline, .primary, .replay-action .primary, select, input[type="number"], .work-nav button, .work-nav a, .suite-cell, .trial-picker button { min-height: 2.75rem; }
   .scenario-list button, .span-list button, .clause-list button { min-height: 2.75rem; }
   .trace-links > *, .judge-availability .link { padding-block: 0.5rem; }
   .span-list button { align-items: center; }
