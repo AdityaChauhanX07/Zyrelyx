@@ -14,6 +14,8 @@ import httpx
 
 from .cassettes import CassetteStore
 from .eval_diagnosis import DiagnosisReport, evaluate_diagnosis
+from .eval_performance import Performance, measure_performance
+from .eval_policy_review import ClauseReview, review_policy
 from .models import (
     ModelQuotaExhausted,
     ModelRequestRejected,
@@ -263,15 +265,20 @@ async def measure_live_selections(
     return scores
 
 
-async def evaluate(store: TraceStore, cassettes: CassetteStore) -> Evaluation:
+async def evaluate(store: TraceStore, cassettes: CassetteStore) -> tuple[Evaluation, Performance]:
     with ThreadPoolExecutor(max_workers=SUITE_WORKERS) as workers:
         runner = SuiteRunner(workers)
+        started = perf_counter()
         suite = await runner.run(SUITES["full"].plan(None, None, None), store)
+        full_seconds = perf_counter() - started
+        started = perf_counter()
+        await runner.run(SUITES["quick"].plan(None, None, None), store)
+        quick_seconds = perf_counter() - started
         source = ExecutionTrace()
         run_scenario(SCENARIOS["R5"], source, single_attempt=True)
         store.save(source)
         shadow = await verify_proposal(source, "disposition:INV-2001", 1, runner, store)
-    return Evaluation(
+    evaluation = Evaluation(
         policy_sha256=POLICY_SHA256,
         full_suite=score_suite(suite),
         shadow=score_shadow(shadow),
@@ -279,6 +286,7 @@ async def evaluate(store: TraceStore, cassettes: CassetteStore) -> Evaluation:
         policy=score_policy(),
         selection_replay=await replay_selection(store, cassettes),
     )
+    return evaluation, measure_performance(suite, full_seconds, quick_seconds, store)
 
 
 def git_metadata() -> tuple[str, bool]:
@@ -323,11 +331,17 @@ async def main() -> int:
     store = TraceStore(evidence / "traces.sqlite3")
     cassettes = CassetteStore(evidence / "cassettes", ROOT / "evals" / "cassettes")
     started = perf_counter()
-    result = await evaluate(store, cassettes)
+    result, performance = await evaluate(store, cassettes)
     live = []
+    reviews: list[ClauseReview] = []
     if providers:
         async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
             live = await measure_live_selections(store, cassettes, providers, client)
+            draft = compile_policy(REFERENCE_POLICY)
+            for provider in providers:
+                trace = ExecutionTrace()
+                reviews.extend(await review_policy(draft, ModelRouter(client, (provider,)), trace))
+                store.save(trace)
     metrics = asdict(result)
     matches_reference = expected is None or canonical_json(metrics) == canonical_json(expected)
     write_results(
@@ -340,7 +354,11 @@ async def main() -> int:
             "suite_runner": "deterministic",
             "elapsed_seconds": round(perf_counter() - started, 3),
             "metrics": metrics,
+            "performance": asdict(performance),
             "live_selections": [asdict(score) for score in live],
+            "live_policy_reviews": [
+                {**asdict(review), "agrees": review.agrees} for review in reviews
+            ],
         },
     )
 

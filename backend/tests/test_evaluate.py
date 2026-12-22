@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import httpx
@@ -5,12 +6,53 @@ import pytest
 from pydantic import SecretStr
 
 from breakwater.cassettes import CassetteStore
+from breakwater.eval_policy_review import review_policy
 from breakwater.evaluate import Count, measure_live_selections, score_suite
-from breakwater.models import Provider
+from breakwater.models import ModelRouter, Provider
+from breakwater.policy.compiler import REFERENCE_POLICY, compile_policy
 from breakwater.sandbox.scenarios import SCENARIOS, run_scenario
 from breakwater.sandbox.seed import DEMO_INVOICE
 from breakwater.sandbox.suites import RunPlan
 from breakwater.traces import ExecutionTrace, TraceStore
+
+
+@pytest.mark.asyncio
+async def test_policy_review_validates_case_ids_and_records_provider_disagreement() -> None:
+    draft = compile_policy(REFERENCE_POLICY)
+    provider = Provider("reviewer", "https://reviewer.test", "reviewer", SecretStr("stub"), 10, 10)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        prompt = json.loads(json.loads(request.content)["messages"][1]["content"])
+        choices = {case.id: case.actual for case in draft.checks if case.id in prompt["cases"]}
+        if "single_payment_at" in choices:
+            choices["single_payment_at"] = "require_approval"
+        if "price_tolerance_at" in choices:
+            choices["unknown"] = "allow"
+        return httpx.Response(
+            200,
+            json={
+                "id": "policy-test",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "reviewer-v1",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps({"decisions": choices}),
+                        },
+                    }
+                ],
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+        results = await review_policy(draft, ModelRouter(client, (provider,)), ExecutionTrace())
+
+    reviews = {item.clause: item for item in results}
+    assert not reviews["4.1"].agrees and reviews["4.1"].observed is not None
+    assert reviews["4.2"].agrees and reviews["4.2"].model == "reviewer-v1"
 
 
 def test_suite_scores_keep_failures_and_held_out_seeds() -> None:
