@@ -82,7 +82,10 @@ function Timeline({ spans, intervals, selected, onSelect }: {
   const bars = drawn.filter(({ span }) => span.kind !== "fault");
   const faults = drawn.filter(({ span }) => span.kind === "fault");
 
-  function selectNearest(event: MouseEvent<HTMLDivElement>) {
+  // Most bars are a few pixels wide, so a click that misses them all picks the nearest call.
+  function selectAt(event: MouseEvent<HTMLDivElement>) {
+    const target = (event.target as Element).closest<HTMLElement>("[data-position]");
+    if (target) return onSelect(Number(target.dataset.position));
     const { left, width } = event.currentTarget.getBoundingClientRect();
     const at = (100 * (event.clientX - left)) / width;
     const distance = ({ start, end }: Interval) => Math.max(percent(start) - at, at - percent(end), 0);
@@ -92,20 +95,21 @@ function Timeline({ spans, intervals, selected, onSelect }: {
 
   return (
     <>
-      <div className="timeline" role="img" onClick={selectNearest}
+      <div className="timeline" role="img" onClick={selectAt}
         aria-label={`Timeline of ${spans.length} spans over ${duration(spans[0].duration_ms)}`}>
         {waits.map(({ left, width, waited }) => (
           <span key={left} className="timeline-wait" style={{ left: `${left}%`, width: `${width}%` }}>{duration(waited)} wait</span>
         ))}
         {faults.map(({ span, position, start }) => (
-          <span key={position} className="timeline-fault" data-side={percent(start) > 50 ? "left" : "right"}
+          <span key={position} className="timeline-fault" data-position={position} data-selected={position === selected}
+            data-side={percent(start) > 50 ? "left" : "right"}
             style={{ left: `${percent(start)}%` }}>
             <span>{words(span.name)}</span>
           </span>
         ))}
         {bars.map(({ span, position, start, end }) => (
           <span key={position} className="timeline-bar" data-kind={span.kind} data-outcome={span.outcome}
-            data-selected={position === selected}
+            data-position={position} data-selected={position === selected}
             style={{ left: `${percent(start)}%`, width: `${percent(end) - percent(start)}%` }} />
         ))}
       </div>

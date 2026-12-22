@@ -283,9 +283,20 @@ mark { padding: 0.05rem 0.35rem; border-radius: 0.2rem; background: #fbd5cf; col
   font-size: 0.75rem;
   white-space: nowrap;
 }
-.timeline-fault { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--fail-mark); }
-.timeline-fault span { position: absolute; top: 0.3rem; left: 0.4rem; color: var(--fail); font-size: 0.75rem; white-space: nowrap; }
-.timeline-fault[data-side="left"] span { right: 0.5rem; left: auto; }
+.timeline-fault { position: absolute; z-index: 1; top: 0; bottom: 0; border-left: 2px solid var(--fail-mark); cursor: pointer; }
+.timeline-fault::before { position: absolute; top: 0; left: -0.7rem; width: 1.3rem; height: 3.2rem; content: ""; }
+.timeline-fault span {
+  position: absolute;
+  top: 0.25rem;
+  left: 0.3rem;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.2rem;
+  color: var(--fail);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.timeline-fault[data-side="left"] span { right: 0.4rem; left: auto; }
+.timeline-fault[data-selected="true"] span { outline: 2px solid var(--ink); background: #fff; }
 .timeline-key { display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; padding: 0.5rem 0 0; color: var(--muted); font-size: 0.78rem; list-style: none; }
 .timeline-key li::before { display: inline-block; width: 0.8rem; height: 0.5rem; margin-right: 0.4rem; border-radius: 1px; background: #c3c9d0; content: ""; }
 .timeline-key [data-kind="tool"]::before { background: #57606a; }
