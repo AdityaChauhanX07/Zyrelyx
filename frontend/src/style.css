@@ -54,7 +54,7 @@ a:hover { text-decoration-color: currentColor; }
 .brand strong { font-size: 0.875rem; }
 .brand span { color: #a8afb7; }
 .work-nav { border-bottom: 1px solid var(--border); }
-.work-nav-inner { display: flex; gap: 1.5rem; overflow-x: auto; }
+.work-nav-inner { display: flex; flex-wrap: wrap; column-gap: 1.5rem; }
 .work-nav button, .work-nav a {
   display: flex;
   flex: none;
@@ -469,6 +469,9 @@ progress::-moz-progress-bar { background: var(--ink); }
 }
 @media (max-width: 560px) {
   .replay-action .primary { width: 100%; }
+  .work-nav-inner { gap: 0 0.25rem; padding-block: 0.25rem; }
+  .work-nav button, .work-nav a { margin-inline: -0.5rem 0.5rem; padding-inline: 0.5rem; border-bottom: 0; border-radius: 0.375rem; }
+  .work-nav button[aria-current] { background: var(--selected); }
 }
 @media (pointer: coarse) {
   .outline, .primary, .replay-action .primary, select, input[type="number"], .work-nav button, .work-nav a, .suite-cell, .trial-picker button { min-height: 2.75rem; }
