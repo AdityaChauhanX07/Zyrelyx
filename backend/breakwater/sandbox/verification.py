@@ -5,9 +5,9 @@ from ..traces import ExecutionTrace, TraceStore
 from .faults import TOOL_FAULTS
 from .findings import diagnose_trace
 from .oracles import CheckResult
-from .proposals import ControlProposal, propose_controls
+from .proposals import RetryBudgetParameters, propose_controls
 from .scenarios import SCENARIOS, Scenario, ScenarioVariant
-from .suites import VARIANTS, RunPlan, ScenarioTrials, SuiteRunner
+from .suites import VARIANTS, RunPlan, ScenarioTrials, ShadowTarget, SuiteRun, SuiteRunner
 
 
 class ProposalNotFound(ValueError):
@@ -37,15 +37,42 @@ class ShadowReport:
     report_id: UUID | None = None
 
 
-def apply_retry_budget(scenario: Scenario, proposal: ControlProposal) -> Scenario:
+def apply_retry_budget(scenario: Scenario, parameters: RetryBudgetParameters) -> Scenario:
     fault = TOOL_FAULTS.get(scenario.fault_profile) if scenario.fault_profile else None
-    if (
-        fault is None
-        or fault.tool != proposal.parameters.tool
-        or fault.status not in (429, 503, 504)
-    ):
+    if fault is None or fault.tool != parameters.tool or fault.status not in (429, 503, 504):
         return scenario
-    return scenario.model_copy(update={"max_attempts": proposal.parameters.max_attempts})
+    return scenario.model_copy(update={"max_attempts": parameters.max_attempts})
+
+
+def shadow_plan(
+    scenarios: tuple[Scenario, ...],
+    target: ShadowTarget,
+    parameters: RetryBudgetParameters,
+    trials: int,
+) -> RunPlan:
+    baseline = tuple(
+        case.model_copy(update={"max_attempts": 1}) if case.id == target.scenario_id else case
+        for case in scenarios
+    )
+    candidate = tuple(apply_retry_budget(case, parameters) for case in scenarios)
+    return RunPlan(
+        suite_id="shadow",
+        scenarios=baseline + candidate,
+        variants=VARIANTS["all"],
+        trials=trials,
+        shadow_target=target,
+    )
+
+
+def judge_shadow_plan() -> RunPlan:
+    scenario = SCENARIOS["R5"]
+    cases = tuple(SCENARIOS[key] for key in ("R5", "R2", "B1", "B2", "B3", "B4", "B5", "B6"))
+    return shadow_plan(
+        cases,
+        ShadowTarget(scenario.id, "baseline", "disposition:INV-2001"),
+        RetryBudgetParameters(tool="create_payment", max_attempts=scenario.max_attempts),
+        1,
+    )
 
 
 def assess_shadow(
@@ -114,37 +141,41 @@ async def verify_proposal(
     if proposal is None or report.scenario_id is None:
         raise ProposalNotFound("No control proposal for this check")
 
-    variants = VARIANTS["all"]
     source_variant = next(
         (span.reference for span in source.spans if span.kind == "scenario"), None
     )
-    original = next((variant for variant in variants if variant == source_variant), None)
+    original = next((variant for variant in VARIANTS["all"] if variant == source_variant), None)
     if original is None:
         raise UnreplayableProposal("The trace does not record a supported seed variant")
 
-    target = report.scenario_id
-    baseline = tuple(
-        scenario.model_copy(update={"max_attempts": 1}) if scenario.id == target else scenario
-        for scenario in SCENARIOS.values()
-    )
-    candidate = tuple(apply_retry_budget(scenario, proposal) for scenario in SCENARIOS.values())
-    plan = RunPlan(
-        suite_id="shadow", scenarios=baseline + candidate, variants=variants, trials=trials
-    )
-    comparison = await runner.run(plan, store)
-    half = len(baseline) * len(variants)
+    target = ShadowTarget(report.scenario_id, original, check)
+    plan = shadow_plan(tuple(SCENARIOS.values()), target, proposal.parameters, trials)
+    return compare_shadow(await runner.run(plan, store), target, source.id)
+
+
+def compare_shadow(
+    comparison: SuiteRun, target: ShadowTarget, source_id: UUID | None = None
+) -> ShadowReport:
+    half = len(comparison.results) // 2
     cases = [
         ShadowComparison(before, after)
         for before, after in zip(comparison.results[:half], comparison.results[half:], strict=True)
     ]
-    criteria = assess_shadow(cases, target, original, check)
+    if source_id is None:
+        source_id = next(
+            case.before.trials[0].trace_id
+            for case in cases
+            if case.before.scenario_id == target.scenario_id
+            and case.before.variant == target.variant
+        )
+    criteria = assess_shadow(cases, target.scenario_id, target.variant, target.check)
     return ShadowReport(
-        trace_id=source.id,
-        target_scenario=target,
-        source_variant=original,
-        proposal_check=check,
+        trace_id=source_id,
+        target_scenario=target.scenario_id,
+        source_variant=target.variant,
+        proposal_check=target.check,
         accepted=all(result.passed for result in criteria),
-        trials_per_variant=trials,
+        trials_per_variant=comparison.trials_per_variant,
         criteria=criteria,
         cases=cases,
     )

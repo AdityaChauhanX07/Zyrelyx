@@ -10,6 +10,7 @@ from pydantic import TypeAdapter
 from ..traces import ExecutionTrace, Span
 from .scenarios import ScenarioRun
 from .suites import RunPlan, SuiteBusy, SuiteRun
+from .verification import ShadowReport, compare_shadow
 
 RunState = Literal["queued", "running", "completed", "failed"]
 TRIAL_PAYLOAD = TypeAdapter(ScenarioRun)
@@ -30,6 +31,7 @@ class DurableRun:
     total_trials: int
     result: SuiteRun | None = None
     progress: SuiteRun | None = None
+    shadow: ShadowReport | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,7 +144,7 @@ class RunStore:
                 return None
             status, data = row
             plan = RunPlan.model_validate(data)
-            if status == "completed" or include_progress:
+            if status == "completed" or (include_progress and plan.shadow_target is None):
                 rows = connection.execute(
                     "SELECT position, outcome FROM bw_run_trials WHERE run_id = %s ORDER BY position",
                     (run_id,),
@@ -151,13 +153,24 @@ class RunStore:
                     position: TRIAL_PAYLOAD.validate_python(outcome) for position, outcome in rows
                 }
                 if status == "completed":
+                    result = replace(plan.report(list(outcomes.values())), report_id=run_id)
+                    if plan.shadow_target is not None:
+                        shadow = compare_shadow(result, plan.shadow_target)
+                        return DurableRun(
+                            run_id,
+                            plan.suite_id,
+                            status,
+                            len(outcomes),
+                            plan.total,
+                            shadow=replace(shadow, report_id=run_id),
+                        )
                     return DurableRun(
                         run_id,
                         plan.suite_id,
                         status,
                         len(outcomes),
                         plan.total,
-                        result=replace(plan.report(list(outcomes.values())), report_id=run_id),
+                        result=result,
                     )
                 return DurableRun(
                     run_id,

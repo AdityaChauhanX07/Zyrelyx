@@ -126,12 +126,20 @@ class SuiteRun:
     report_id: UUID | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ShadowTarget:
+    scenario_id: str
+    variant: ScenarioVariant
+    check: str
+
+
 class RunPlan(BaseModel):
     suite_id: str
     scenarios: tuple[Scenario, ...] = Field(min_length=1)
     variants: tuple[ScenarioVariant, ...] = Field(min_length=1)
     trials: int = Field(ge=1, le=MAX_TRIALS)
     coverage_seed: int | None = Field(default=None, ge=0, le=MAX_SEED)
+    shadow_target: ShadowTarget | None = None
 
     @property
     def total(self) -> int:

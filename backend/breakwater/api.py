@@ -83,6 +83,7 @@ from .sandbox.verification import (
     ProposalNotFound,
     ShadowReport,
     UnreplayableProposal,
+    judge_shadow_plan,
     verify_proposal,
 )
 from .sandbox.world import ApprovalDecided, ApprovalDecision, ApprovalRequest, Invoice
@@ -421,7 +422,7 @@ class JudgeStatus:
 class JudgeRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    suite_id: Literal["quick"] = "quick"
+    suite_id: Literal["quick", "shadow"] = "quick"
 
 
 @app.get("/api/judge/status")
@@ -455,9 +456,12 @@ def start_judge_run(
         )
         raise HTTPException(status_code=503, detail=detail)
     try:
-        run = store.enqueue(
-            SUITES[body.suite_id].plan(1, "baseline", None), judge_address=visitor_address(request)
+        plan = (
+            judge_shadow_plan()
+            if body.suite_id == "shadow"
+            else SUITES["quick"].plan(1, "baseline", None)
         )
+        run = store.enqueue(plan, judge_address=visitor_address(request))
     except (JudgeQuotaExceeded, SuiteBusy) as exc:
         detail = str(exc) if isinstance(exc, JudgeQuotaExceeded) else "The live run queue is full"
         raise HTTPException(status_code=429, detail=detail) from exc
@@ -510,11 +514,14 @@ def readiness_report(
             raise HTTPException(status_code=503, detail="The run database is unavailable") from exc
         if run is None:
             raise HTTPException(status_code=404, detail="Readiness report not found")
-        if run.result is None:
+        if run.shadow is not None:
+            report = shadow_readiness(report_id, run.shadow)
+        elif run.result is not None:
+            report = suite_readiness(report_id, run.result)
+        else:
             raise HTTPException(
                 status_code=409, detail="A completed suite is required for a report"
             )
-        report = suite_readiness(report_id, run.result)
 
     headers = {"Cache-Control": "no-store"}
     if representation == "html":

@@ -238,6 +238,41 @@ async def test_public_results_only_resolve_judge_runs(
 
 
 @pytest.mark.asyncio
+async def test_judge_can_queue_and_read_a_live_shadow_comparison(
+    monkeypatch: pytest.MonkeyPatch, isolated_dsn: str
+) -> None:
+    monkeypatch.setenv("BREAKWATER_JUDGE_MODE", "1")
+    monkeypatch.setenv("BREAKWATER_POSTGRES_DSN", isolated_dsn)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        async with asyncio.timeout(20):
+            while not (await client.get("/api/judge/status")).json()["live_available"]:
+                await asyncio.sleep(0.05)
+            started = await client.post("/api/judge/runs", json={"suite_id": "shadow"})
+            assert started.status_code == 202
+            path = started.headers["Location"]
+            while True:
+                run = (await client.get(path, params={"include_progress": "true"})).json()
+                if run["status"] not in ("queued", "running"):
+                    break
+                await asyncio.sleep(0.05)
+        assert run["status"] == "completed" and run["completed_trials"] == run["total_trials"] == 48
+        shadow = run["shadow"]
+        assert shadow["accepted"] and all(check["passed"] for check in shadow["criteria"])
+        targets = [case for case in shadow["cases"] if case["before"]["scenario_id"] == "R5"]
+        assert len(targets) == 3
+        assert all(case["before"]["passed_trials"] == 0 for case in targets)
+        assert all(case["after"]["passed_trials"] == 1 for case in targets)
+        assert (await client.get(f"/api/traces/{shadow['trace_id']}")).status_code == 200
+        report = (await client.get(f"/api/reports/{run['id']}")).json()["report"]
+        assert report["source"] == "shadow" and report["accepted"]
+        assert report["baseline"]["total_trials"] == report["candidate"]["total_trials"] == 24
+        assert (await client.get("/api/judge/status")).json()["quota"]["hourly_remaining"] == 2
+
+
+@pytest.mark.asyncio
 async def test_live_judge_queue_enforces_atomic_hourly_and_daily_limits(
     monkeypatch: pytest.MonkeyPatch, isolated_dsn: str
 ) -> None:

@@ -97,6 +97,7 @@ export interface DurableRun {
   total_trials: number;
   result: SuiteRun | null;
   progress: SuiteRun | null;
+  shadow: ShadowReport | null;
 }
 
 export interface ExecutionTrace {

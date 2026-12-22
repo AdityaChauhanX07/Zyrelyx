@@ -7,6 +7,7 @@ routine work. All invoices, vendors, payments, approvals, and messages in the
 demo are synthetic.
 
 Built for the [Zyrelyx Global AI Hackathon](https://zyrelyx-global-ai-hackathon.devpost.com/).
+[Open the live judge demo](https://zyrelyx.onrender.com/).
 
 ## Try the judge demo
 
@@ -27,6 +28,10 @@ seeds, and all 18 routine trials still completed. [Evaluation](EVALUATION.md#r5-
 examples and boundary cases, and record a review decision for the draft.
 **Run live quick suite** is available when the server has PostgreSQL. It runs
 eight fixed synthetic trials and links to a readiness report with traces.
+**Verify R5 live** compares a single attempt with bounded retries on all
+three fixed seeds. It also runs the lost-confirmation case and all six
+routine cases in both configurations. The comparison uses the same live
+queue and quota as the quick suite.
 The reference replay needs only the bundled web assets. The entire judge flow
 works without model provider keys.
 

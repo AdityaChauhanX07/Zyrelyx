@@ -5,6 +5,7 @@ import type { ExecutionTrace, Scenario, ScenarioRun, TraceFindings } from "./api
 import recording from "./judge-reference.json";
 import { PolicyConsole } from "./policy-console";
 import { RecordedRunDetails } from "./run-result";
+import { ShadowResults } from "./shadow-verification";
 import { RunProgress, SuiteResults } from "./suite-console";
 import { useSuiteRun } from "./suite-run";
 import "./style.css";
@@ -14,6 +15,7 @@ const baseline = recording.baseline as RecordedTrial;
 const recovered = recording.recovered as RecordedTrial;
 const findings = recording.findings as TraceFindings;
 const quickSuite = { suite_id: "quick", trials: 1, seeds: "baseline" } as const;
+const shadowSuite = { suite_id: "shadow", trials: 1, seeds: "all" } as const;
 
 type JudgeStatus = { live_available: boolean; quota: { hourly_remaining: number; daily_remaining: number } | null };
 
@@ -116,6 +118,10 @@ function JudgeDemo() {
               setView("live");
               void start(quickSuite);
             }}>Run live quick suite</button>
+            <button className="outline" disabled={!canRun || busy} onClick={() => {
+              setView("live");
+              void start(shadowSuite);
+            }}>Verify R5 live</button>
             {durable && view !== "live" && (
               <button className="outline" onClick={() => setView("live")}>View live run</button>
             )}
@@ -140,7 +146,7 @@ function JudgeDemo() {
         {view === "live" && (
           <>
             <section className="panel" aria-labelledby="judge-live-title">
-              <h2 id="judge-live-title">Live quick suite</h2>
+              <h2 id="judge-live-title">{durable?.suite_id === "shadow" ? "Live shadow verification" : "Live quick suite"}</h2>
               {durable && <RunProgress run={durable} />}
               {busy && !durable && <p className="suite-message" role="status">Opening the live run…</p>}
               {error && <p className="suite-message" role="alert">{error}</p>}
@@ -151,6 +157,7 @@ function JudgeDemo() {
                 showProposals={false}
               />
             )}
+            {durable?.shadow && <ShadowResults report={durable.shadow} />}
           </>
         )}
       </main>

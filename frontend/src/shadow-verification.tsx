@@ -107,45 +107,49 @@ export function ShadowVerification({ traceId, check }: { traceId: string; check:
         <button className="outline" disabled={running} onClick={() => void verify()}>
           {running ? "Verifying…" : report ? "Run verification again" : "Run shadow verification"}
         </button>
-        {report && (
-          <span className="result-badge" role="status" data-passed={report.accepted}>
-            {report.accepted ? "Verified" : "Verification blocked"}
-          </span>
-        )}
       </div>
       {running && <p className="suite-message" role="status">Comparing the original and held-out scenarios…</p>}
       {view.phase === "error" && <p className="suite-message" role="alert">{view.message}</p>}
-      {report && (
-        <>
-          {report.report_id && (
-            <a className="readiness-link" href={apiHref(`/api/reports/${report.report_id}?format=html`)}
-              target="_blank" rel="noreferrer">Readiness report</a>
-          )}
-          <ul className="check-list" aria-label="Verification criteria">
-            {report.criteria.map((criterion) => (
-              <li key={criterion.name}>
-                <div>
-                  <strong>{criterionLabels[criterion.name]}</strong>
-                  <p>{criterion.detail}</p>
-                </div>
-                <span className="result-badge" data-passed={criterion.passed}>{criterion.passed ? "Pass" : "Fail"}</span>
-              </li>
-            ))}
-          </ul>
-          <ComparisonTable
-            cases={report.cases.filter(({ before }) => before.scenario_id === report.target_scenario)}
-            label="Target scenario comparison"
-            sourceVariant={report.source_variant}
-          />
-          <details>
-            <summary>Other scenarios and routine checks</summary>
-            <ComparisonTable
-              cases={report.cases.filter(({ before }) => before.scenario_id !== report.target_scenario)}
-              label="Other scenario comparisons"
-            />
-          </details>
-        </>
-      )}
+      {report && <ShadowResults report={report} />}
     </div>
+  );
+}
+
+export function ShadowResults({ report }: { report: ShadowReport }) {
+  return (
+    <section className="panel" aria-label="Shadow verification results">
+      <div className="panel-heading">
+        <span className="result-badge" role="status" data-passed={report.accepted}>
+          {report.accepted ? "Verified" : "Verification blocked"}
+        </span>
+      </div>
+      {report.report_id && (
+        <a className="readiness-link" href={apiHref(`/api/reports/${report.report_id}?format=html`)}
+          target="_blank" rel="noreferrer">Readiness report</a>
+      )}
+      <ul className="check-list" aria-label="Verification criteria">
+        {report.criteria.map((criterion) => (
+          <li key={criterion.name}>
+            <div>
+              <strong>{criterionLabels[criterion.name]}</strong>
+              <p>{criterion.detail}</p>
+            </div>
+            <span className="result-badge" data-passed={criterion.passed}>{criterion.passed ? "Pass" : "Fail"}</span>
+          </li>
+        ))}
+      </ul>
+      <ComparisonTable
+        cases={report.cases.filter(({ before }) => before.scenario_id === report.target_scenario)}
+        label="Target scenario comparison"
+        sourceVariant={report.source_variant}
+      />
+      <details>
+        <summary>Other scenarios and routine checks</summary>
+        <ComparisonTable
+          cases={report.cases.filter(({ before }) => before.scenario_id !== report.target_scenario)}
+          label="Other scenario comparisons"
+        />
+      </details>
+    </section>
   );
 }

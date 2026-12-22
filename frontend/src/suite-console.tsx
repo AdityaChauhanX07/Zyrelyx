@@ -9,6 +9,7 @@ type SuiteOptions = { id: string; trials: number; seeds: SeedSelection; coverage
 
 const suiteLabels: Record<string, string> = {
   quick: "Quick suite", full: "Full suite", regression: "Regression suite", coverage: "Coverage suite",
+  shadow: "R5 shadow verification",
 };
 const variantLabels: Record<ScenarioVariant, string> = {
   baseline: "Baseline",

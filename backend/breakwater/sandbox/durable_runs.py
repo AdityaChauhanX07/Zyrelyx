@@ -112,9 +112,10 @@ class RunWorker:
             position = state["position"]
             if not self.store.trial_exists(connection, run_id, position):
                 scenario, variant, number = jobs[position]
-                trace_id = uuid5(
-                    run_id, f"{scenario.id}/{scenario.seed_for(variant)}/{variant}/{number}"
-                )
+                trial_key = f"{scenario.id}/{scenario.seed_for(variant)}/{variant}/{number}"
+                if plan.shadow_target is not None:
+                    trial_key = f"{position}/{trial_key}"
+                trace_id = uuid5(run_id, trial_key)
                 trace = ExecutionTrace(trace_id)
                 result = run_scenario(scenario, trace, variant)
                 self.store.save_trial(connection, run_id, position, result, trace)
