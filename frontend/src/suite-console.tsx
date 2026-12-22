@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { apiHref, requestJson } from "./api";
+import { useEffect, useState } from "react";
+import { requestJson } from "./api";
 import type { DurableRun, Scenario, ScenarioTrials, ScenarioVariant, SeedSelection, SuiteDefinition, SuiteRun } from "./api";
-import { variantLabels } from "./labels";
-import { RunDetails } from "./run-result";
+import { variantLabels, words } from "./labels";
+import { RunReport } from "./run-report";
 import { useSuiteRun } from "./suite-run";
+import { TrialInspector } from "./trial-inspector";
+import { TrialMarks } from "./trial-marks";
 
 type SuiteCatalog = { phase: "loading" | "error" } | { phase: "ready"; suites: SuiteDefinition[] };
 type SuiteOptions = { id: string; trials: number; seeds: SeedSelection; coverageSeed: string | null };
@@ -17,6 +19,10 @@ const runLabels = { queued: "Queued", running: "Running", completed: "Completed"
 
 function caseKey(result: ScenarioTrials) {
   return `${result.scenario_id}:${result.variant}`;
+}
+
+function faultLabel(scenario: Scenario | undefined) {
+  return scenario && words(scenario.fault_profile ?? "none");
 }
 
 function defaultOptions(suite: SuiteDefinition): SuiteOptions {
@@ -55,7 +61,7 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
   return (
     <main className="suite-workspace" hidden={hidden}>
       <section className="panel suite-settings" aria-labelledby="suite-title">
-        <h2 id="suite-title">Suite results</h2>
+        <h1 id="suite-title">Suite results</h1>
         {catalog.phase === "loading" && <p role="status">Loading suites…</p>}
         {catalog.phase === "error" && (
           <>
@@ -87,7 +93,7 @@ export function SuiteConsole({ scenarios, hidden }: { scenarios: Scenario[]; hid
                 }}>
                   {catalog.suites.map((suite) => (
                     <option value={suite.id} key={suite.id}>
-                      {suiteLabels[suite.id] ?? suite.id} · {suite.scenario_ids.length} scenarios
+                      {suiteLabels[suite.id] ?? suite.id}, {suite.scenario_ids.length} scenarios
                     </option>
                   ))}
                 </select>
@@ -145,21 +151,25 @@ export function SuiteResults({
 }: { report: SuiteRun; scenarios: Scenario[]; stopped: boolean; showProposals?: boolean }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected = report.results.find((result) => caseKey(result) === selectedKey);
-  const names = new Map(scenarios.map((scenario) => [scenario.id, scenario.title]));
+  const catalog = new Map(scenarios.map((scenario) => [scenario.id, scenario]));
   return (
     <>
-      <SuiteGrid report={report} names={names} selected={selected ?? null} stopped={stopped}
-        onSelect={(result) => setSelectedKey(caseKey(result))} />
+      <div hidden={!!selected}>
+        <SuiteGrid report={report} catalog={catalog} stopped={stopped}
+          onSelect={(result) => setSelectedKey(caseKey(result))} />
+        {report.report_id && <RunReport id={report.report_id} />}
+      </div>
       {selected && (
         <TrialInspector
-          key={selected.trials[0].trace_id}
-          result={selected}
-          showProposals={showProposals}
-          title={names.get(selected.scenario_id) ?? selected.scenario_id}
-          seedLabel={report.coverage_seed != null ? `Sample seed ${selected.seed}` : (
+          key={selectedKey}
+          title={`${selected.scenario_id} ${catalog.get(selected.scenario_id)?.title ?? ""}`}
+          detail={report.coverage_seed != null ? `Sample seed ${selected.seed}` : (
             report.suite_id === "regression" ? `Pinned seed ${selected.seed}`
-              : `${variantLabels[selected.variant]} · Seed ${selected.seed}`
+              : `${variantLabels[selected.variant]}, seed ${selected.seed}`
           )}
+          trials={selected.trials.map((run, index) => ({ label: `Trial ${index + 1}`, run }))}
+          showProposals={showProposals}
+          onBack={() => setSelectedKey(null)}
         />
       )}
     </>
@@ -170,22 +180,23 @@ export function RunProgress({ run }: { run: DurableRun }) {
   return (
     <div className="suite-progress">
       <p className="suite-message" role="status">
-        {suiteLabels[run.suite_id] ?? run.suite_id} · {runLabels[run.status]} · {run.completed_trials} of {run.total_trials} trials complete
+        {suiteLabels[run.suite_id] ?? run.suite_id}, {runLabels[run.status].toLowerCase()}. {run.completed_trials} of {run.total_trials} trials finished.
       </p>
-      <progress aria-label="Suite progress" value={run.completed_trials} max={run.total_trials} />
+      {run.status !== "completed" && (
+        <progress aria-label="Suite progress" value={run.completed_trials} max={run.total_trials} />
+      )}
     </div>
   );
 }
 
 type GridProps = {
   report: SuiteRun;
-  names: Map<string, string>;
-  selected: ScenarioTrials | null;
+  catalog: Map<string, Scenario>;
   stopped: boolean;
   onSelect: (result: ScenarioTrials) => void;
 };
 
-function SuiteGrid({ report, names, selected, stopped, onSelect }: GridProps) {
+function SuiteGrid({ report, catalog, stopped, onSelect }: GridProps) {
   const isRegression = report.suite_id === "regression";
   const isCoverage = report.coverage_seed != null;
   const rows = new Map<string, Map<ScenarioVariant, ScenarioTrials>>();
@@ -198,22 +209,19 @@ function SuiteGrid({ report, names, selected, stopped, onSelect }: GridProps) {
   return (
     <section className="panel" aria-labelledby="suite-grid-title">
       <div className="panel-heading">
-        <h2 id="suite-grid-title" tabIndex={-1}>{suiteLabels[report.suite_id] ?? report.suite_id} results</h2>
+        <h2 id="suite-grid-title">{suiteLabels[report.suite_id] ?? report.suite_id} results</h2>
         <p className="verdict" role="status">
           <span className="result-badge" data-passed="true">{report.passed_trials} passed</span>
-          <span className="result-badge" data-passed="false">{report.failed_trials} failed</span>
+          <span className="result-badge" data-passed={report.failed_trials ? false : undefined}>{report.failed_trials} failed</span>
         </p>
       </div>
       {isCoverage && <p className="muted">Coverage seed {report.coverage_seed}</p>}
-      {report.report_id && (
-        <a className="readiness-link" href={apiHref(`/api/reports/${report.report_id}?format=html`)}
-          target="_blank" rel="noreferrer">Readiness report</a>
-      )}
       <div className="suite-grid-scroll" tabIndex={0} role="region" aria-label="Scenario and seed results">
         <table className="suite-grid" data-multiple={report.variants.length > 1}>
           <thead>
             <tr>
               <th scope="col">Scenario</th>
+              <th scope="col" className="fault-column">Simulated fault</th>
               {report.variants.map((variant) => {
                 const sample = isCoverage && report.results.find((result) => result.variant === variant);
                 const label = sample ? `Seed ${sample.seed}` : variantLabels[variant];
@@ -226,8 +234,9 @@ function SuiteGrid({ report, names, selected, stopped, onSelect }: GridProps) {
               <tr key={scenarioId}>
                 <th scope="row">
                   <span className="scenario-id">{scenarioId}</span>
-                  {names.get(scenarioId)}
+                  {catalog.get(scenarioId)?.title}
                 </th>
+                <td className="fault-column muted">{faultLabel(catalog.get(scenarioId))}</td>
                 {report.variants.map((variant) => {
                   const result = cases.get(variant);
                   const seedLabel = (isRegression || isCoverage) && result ? `seed ${result.seed}` : variantLabels[variant];
@@ -243,14 +252,13 @@ function SuiteGrid({ report, names, selected, stopped, onSelect }: GridProps) {
                           type="button"
                           className="suite-cell"
                           data-status={result.status}
-                          aria-pressed={result === selected}
                           aria-label={`${scenarioId} ${seedLabel}, ${label}, ${count}`}
                           onClick={() => onSelect(result)}
                         >
-                          <strong>{result.passed_trials}/{report.trials_per_variant}</strong>
+                          <TrialMarks trials={result.trials} total={report.trials_per_variant} />
+                          <span>{result.passed_trials} of {report.trials_per_variant}</span>
                           <span>{label}</span>
-                          {pending && <span>{result.trials.length} complete</span>}
-                          {isRegression && <span>Seed {result.seed}</span>}
+                          {isRegression && <span className="muted">Seed {result.seed}</span>}
                         </button>
                       ) : (
                         <span className="muted">{pending ? (stopped ? "Not run" : "Waiting") : "No result"}</span>
@@ -264,41 +272,5 @@ function SuiteGrid({ report, names, selected, stopped, onSelect }: GridProps) {
         </table>
       </div>
     </section>
-  );
-}
-
-function TrialInspector({ result, title, seedLabel, showProposals }: {
-  result: ScenarioTrials; title: string; seedLabel: string; showProposals: boolean;
-}) {
-  const [trialIndex, setTrialIndex] = useState(0);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const trial = result.trials[trialIndex];
-
-  useEffect(() => heading.current?.focus(), []);
-
-  return (
-    <div className="suite-inspector">
-      <section className="panel" aria-labelledby="trial-title">
-        <div className="panel-heading">
-          <h2 id="trial-title" ref={heading} tabIndex={-1}>{result.scenario_id} · {title}</h2>
-          <a href="#suite-grid-title">Back to results</a>
-        </div>
-        <p className="muted">{seedLabel}</p>
-        <div className="trial-picker" aria-label="Trials">
-          {result.trials.map((item, index) => (
-            <button
-              key={item.trace_id}
-              type="button"
-              className="outline"
-              aria-pressed={index === trialIndex}
-              onClick={() => setTrialIndex(index)}
-            >
-              Trial {index + 1} · {item.passed ? "Passed" : "Failed"}
-            </button>
-          ))}
-        </div>
-      </section>
-      <RunDetails key={trial.trace_id} result={trial} showProposals={showProposals} />
-    </div>
   );
 }

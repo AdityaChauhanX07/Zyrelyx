@@ -158,3 +158,19 @@ export interface ShadowReport {
   report_id: string | null;
   reproduction: { profile: string; configured_faults: number; required_faults: number; trace_id: string } | null;
 }
+
+export interface RunSummary {
+  passed_trials: number;
+  total_trials: number;
+  families: { family: string; passed: number; total: number }[];
+  false_positives: { held_or_routed: number; routine_trials: number };
+  build_revisions: string[];
+  policy_digests: string[];
+  models: { provider: string; model: string }[];
+  unrecorded_provenance: number;
+}
+
+export interface ReadinessReport {
+  sha256: string;
+  report: { baseline: RunSummary; candidate: RunSummary | null };
+}
