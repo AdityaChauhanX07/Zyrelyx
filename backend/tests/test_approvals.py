@@ -152,7 +152,7 @@ async def test_policy_review_decisions_are_session_scoped_and_idempotent(
     client: httpx.AsyncClient,
 ) -> None:
     agent, reviewer = await sandbox_headers(client)
-    _, other_reviewer = await sandbox_headers(client)
+    other_agent, other_reviewer = await sandbox_headers(client)
     reference = (await client.get("/api/policies/reference")).json()
     assert reference == {"document": REFERENCE_POLICY}
     assert (await client.post(POLICY_REVIEWS, headers=agent, json=reference)).status_code == 403
@@ -174,6 +174,8 @@ async def test_policy_review_decisions_are_session_scoped_and_idempotent(
     assert first.status_code == retry.status_code == 200
     assert decided == retry.json() and decided["decision"] == "approved"
     assert decided["decided_at"]
+    revision = decided["activated_sha256"]
+    assert len(revision) == 64
     saved = await client.get(path, headers=reviewer)
     assert saved.json() == decided and saved.headers["Cache-Control"] == "no-store"
     repeated = await client.post(POLICY_REVIEWS, headers=reviewer, json=reference)
@@ -191,8 +193,18 @@ async def test_policy_review_decisions_are_session_scoped_and_idempotent(
     assert len(traces) == 1
     spans = (await client.get(f"/api/traces/{traces[0]}")).json()["spans"]
     assert [(span["name"], span["policy_effect"], span["reference"]) for span in spans] == [
-        ("review_policy_draft", "approved", review["id"])
+        ("review_policy_draft", "approved", review["id"]),
+        ("activate_policy", None, revision),
     ]
+    for headers, expected_version in ((agent, [revision]), (other_agent, [])):
+        run = await client.post(
+            "/gw/tools/create_payment", headers=headers, json={"invoice_id": "INV-2001"}
+        )
+        assert run.status_code == 200
+        trace = await client.get(f"/api/traces/{run.headers['X-Breakwater-Trace-Id']}")
+        assert [
+            span["reference"] for span in trace.json()["spans"] if span["name"] == "active_policy"
+        ] == expected_version
 
 
 @pytest.mark.asyncio

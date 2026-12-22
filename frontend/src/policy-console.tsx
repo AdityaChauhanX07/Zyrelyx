@@ -36,10 +36,12 @@ type PolicyCheck = {
   passed: boolean;
 };
 type Decision = "approved" | "rejected";
+type PolicySample = { invoice_id: string; status: "paid" | "held" | "approval_required"; clauses: string[] };
 type PolicyReview = {
   id: string;
   decision: Decision | null;
   decided_at: string | null;
+  activated_sha256: string | null;
   draft: {
     status: "ready_for_review" | "blocked";
     clauses: { id: string; text: string; rule_ids: string[] }[];
@@ -146,7 +148,8 @@ export function PolicyConsole({ hidden }: { hidden: boolean }) {
   const [referenceAttempt, setReferenceAttempt] = useState(0);
   const [referenceFailed, setReferenceFailed] = useState(false);
   const [compiled, setCompiled] = useState<{ source: string; review: PolicyReview } | null>(null);
-  const [busy, setBusy] = useState<"compile" | "decision" | null>(null);
+  const [busy, setBusy] = useState<"compile" | "decision" | "sample" | null>(null);
+  const [sample, setSample] = useState<{ reviewId: string; outcome: PolicySample } | null>(null);
   const [message, setMessage] = useState("");
   const [expired, setExpired] = useState(false);
   const session = useRef<Session | null>(null);
@@ -237,6 +240,32 @@ export function PolicyConsole({ hidden }: { hidden: boolean }) {
     }
   }
 
+  async function runSample() {
+    if (action.current || !session.current || !review?.activated_sha256 || !canDecide) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    action.current = controller;
+    setBusy("sample");
+    setMessage("");
+    try {
+      const outcome = await requestJson<PolicySample>(`${REVIEW_PATH}/${review.id}/sample`, signal, "POST", 8000, {
+        headers: reviewerHeaders(session.current), body: {},
+      });
+      if (!signal.aborted) setSample({ reviewId: review.id, outcome });
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof ApiError && error.status === 404) {
+        session.current = null;
+        setExpired(true);
+      } else {
+        setMessage(reviewMessage(error, "Could not run the sample payment. Try again."));
+      }
+    } finally {
+      action.current = null;
+      if (!signal.aborted) setBusy(null);
+    }
+  }
+
   return (
     <main className="suite-workspace policy-workspace" hidden={hidden}>
       <section className="panel" aria-labelledby="policy-title">
@@ -306,7 +335,19 @@ export function PolicyConsole({ hidden }: { hidden: boolean }) {
             {review.decided_at && (
               <p className="suite-message policy-note">
                 {status} on <time dateTime={review.decided_at}>{new Date(review.decided_at).toLocaleString()}</time>
-                {review.decision === "approved" && ". Ready for verification."}
+                {review.activated_sha256 && ". Activated in this session."}
+              </p>
+            )}
+            {review.activated_sha256 && (
+              <div className="policy-actions policy-note">
+                <p className="suite-message">Policy version <code>{review.activated_sha256.slice(0, 12)}</code></p>
+                <button className="outline" disabled={!canDecide} onClick={() => void runSample()}>Try a sample payment</button>
+              </div>
+            )}
+            {sample?.reviewId === review.id && (
+              <p className="suite-message policy-note" role="status">
+                {sample.outcome.invoice_id} · {label(sample.outcome.status.replaceAll("_", " "))}
+                {sample.outcome.clauses.length > 0 && ` · Clauses ${sample.outcome.clauses.join(", ")}`}
               </p>
             )}
           </section>

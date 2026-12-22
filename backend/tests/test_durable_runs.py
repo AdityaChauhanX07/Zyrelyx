@@ -165,12 +165,18 @@ async def test_public_judge_routes_keep_policy_reviews_in_their_sessions(
         }
         review = await client.post("/api/policies/reviews", json={}, headers=first_headers)
         assert review.status_code == 201
-        path = f"/api/policies/reviews/{review.json()['id']}/decision"
+        review_path = f"/api/policies/reviews/{review.json()['id']}"
+        sample_path = f"{review_path}/sample"
+        assert (await client.post(sample_path, json={}, headers=first_headers)).status_code == 409
+        path = f"{review_path}/decision"
         assert (
             await client.post(path, json={"decision": "approved"}, headers=second_headers)
         ).status_code == 404
         result = await client.post(path, json={"decision": "approved"}, headers=first_headers)
         assert result.status_code == 200 and result.json()["decision"] == "approved"
+        assert (await client.post(sample_path, json={}, headers=second_headers)).status_code == 404
+        sample = await client.post(sample_path, json={}, headers=first_headers)
+        assert sample.status_code == 200 and sample.json()["status"] == "approval_required"
 
 
 @pytest.mark.asyncio

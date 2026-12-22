@@ -6,7 +6,9 @@ from uuid import UUID, uuid4
 
 from pydantic import TypeAdapter
 
+from ..policy.payments import DEFAULT_RULES
 from ..policy.review import PolicyReview
+from ..policy.rules import PolicyRule
 from .controls import ExecutionControls, ToolControlError
 from .faults import TOOL_FAULTS, FaultProfile, ToolFaultSchedule
 from .payables import PayablesResult, process_with_tools
@@ -62,6 +64,8 @@ class SandboxExecution:
         self.lock = Lock()
         self.approval_token = token_urlsafe(32)
         self.policy_reviews: dict[UUID, PolicyReview] = {}
+        self.policy_rules = DEFAULT_RULES
+        self.policy_sha256: str | None = None
         self.controls = ExecutionControls()
         self.fault_profile = fault_profile
         self.tool_faults = (
@@ -118,14 +122,23 @@ class SandboxExecutions:
             return execution
 
 
-def call_tool(tools: SandboxTools, name: str, arguments: dict[str, object]) -> object:
+def call_tool(
+    tools: SandboxTools,
+    name: str,
+    arguments: dict[str, object],
+    rules: tuple[PolicyRule, ...] = DEFAULT_RULES,
+) -> object:
     tool = TOOLS_BY_NAME[name]
     if tool.name == CREATE_PAYMENT.name:
         # Run the invoice checks before the low-level ledger write can be reached.
-        return process_with_tools(tools, InvoiceRef.model_validate(arguments).invoice_id)
+        return process_with_tools(
+            tools, InvoiceRef.model_validate(arguments).invoice_id, rules=rules
+        )
     if tool.name == REQUEST_APPROVAL.name:
         args = ApprovalArgs.model_validate(arguments)
-        decision = process_with_tools(tools, args.invoice_id, request_clauses=args.clauses)
+        decision = process_with_tools(
+            tools, args.invoice_id, request_clauses=args.clauses, rules=rules
+        )
         if decision.approval is None:
             raise ToolControlError(409, "This payment has no approval request")
         return decision.approval

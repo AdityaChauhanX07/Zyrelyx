@@ -37,7 +37,7 @@ from .policy.compiler import (
     compile_policy,
 )
 from .policy.review import MAX_POLICY_REVIEWS, PolicyReview, PolicyReviewConflict
-from .policy.rules import RuleLintError
+from .policy.rules import RuleLintError, load_rules
 from .readiness_html import render_readiness
 from .sandbox.agent import (
     AgentRun,
@@ -59,8 +59,9 @@ from .sandbox.gateway import (
     SandboxExecutions,
     call_tool,
 )
-from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice
+from .sandbox.payables import InvoiceNotFound, PayablesResult, process_invoice, process_with_tools
 from .sandbox.proposals import TraceProposals, propose_controls
+from .sandbox.provenance import policy_digest
 from .sandbox.readiness import READINESS_REPORT, ReadinessReport, shadow_readiness, suite_readiness
 from .sandbox.regressions import REGRESSIONS, RegressionCase
 from .sandbox.risk_profile import RiskMap, build_risk_map, sandbox_tool_specs
@@ -106,7 +107,7 @@ JUDGE_READ_ROUTE = compile_regex(
     r"|traces/[^/]+(?:/findings|/spans/[^/]+)?)"
 )
 JUDGE_WRITE_PATHS = {"/api/judge/runs", "/api/policies/reviews", "/api/sandbox/executions"}
-JUDGE_DECISION_ROUTE = compile_regex(r"/api/policies/reviews/[^/]+/decision")
+JUDGE_REVIEW_ACTION = compile_regex(r"/api/policies/reviews/[^/]+/(?:decision|sample)")
 
 
 class SandboxRequest(BaseModel):
@@ -173,7 +174,7 @@ async def judge_routes(
         )
     else:
         allowed = request.method == "POST" and (
-            path in JUDGE_WRITE_PATHS or JUDGE_DECISION_ROUTE.fullmatch(path) is not None
+            path in JUDGE_WRITE_PATHS or JUDGE_REVIEW_ACTION.fullmatch(path) is not None
         )
     if not allowed:
         return JSONResponse({"detail": "This route is unavailable in judge mode"}, status_code=404)
@@ -660,11 +661,35 @@ def decide_policy_review(
             execution = ExecutionTrace()
             with execution.span("policy", "review_policy_draft", reference=str(review_id)) as span:
                 span.policy_effect = body.decision
+            rules = load_rules(decided.draft.rules_yaml) if body.decision == "approved" else None
+            if rules is not None:
+                revision = policy_digest(rules)
+                decided = replace(decided, activated_sha256=revision)
+                with execution.span("policy", "activate_policy", reference=revision):
+                    pass
             store.save(execution)
+            if rules is not None:
+                sandbox.policy_rules = rules
+                sandbox.policy_sha256 = decided.activated_sha256
             sandbox.policy_reviews[review_id] = decided
             response.headers[TRACE_HEADER] = str(execution.id)
         response.headers["Cache-Control"] = "no-store"
         return decided
+
+
+@app.post("/api/policies/reviews/{review_id}/sample")
+def sample_policy_payment(
+    review_id: UUID, sandbox: ReviewSandbox, response: Response
+) -> PayablesResult:
+    with sandbox.lock:
+        review = sandbox.policy_reviews.get(review_id)
+        if review is None:
+            raise HTTPException(status_code=404, detail="Policy review not found")
+        if review.activated_sha256 is None or review.activated_sha256 != sandbox.policy_sha256:
+            raise HTTPException(status_code=409, detail="Approve and activate this draft first")
+        rules = sandbox.policy_rules
+    response.headers["Cache-Control"] = "no-store"
+    return process_with_tools(SandboxTools(build_world(DEMO_SEED)), "INV-2015", rules=rules)
 
 
 @app.post("/api/sandbox/approvals/{approval_id}/decision")
@@ -694,11 +719,14 @@ def sandbox_tool(
     sandbox = find_sandbox(executions, sandbox_id)
 
     with execution.span("gateway", tool_name), sandbox.lock:
+        if sandbox.policy_sha256 is not None:
+            with execution.span("policy", "active_policy", reference=sandbox.policy_sha256):
+                pass
         try:
             tools = SandboxTools(
                 sandbox.world, execution, faults=sandbox.tool_faults, controls=sandbox.controls
             )
-            return call_tool(tools, tool_name, arguments)
+            return call_tool(tools, tool_name, arguments, sandbox.policy_rules)
         except (SimulatedToolFailure, ToolControlError) as exc:
             headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
             raise HTTPException(status_code=exc.status, detail=str(exc), headers=headers) from exc

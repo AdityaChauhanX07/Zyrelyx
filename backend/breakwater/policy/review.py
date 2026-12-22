@@ -18,6 +18,7 @@ class PolicyReview:
     draft: PolicyDraft
     decision: ApprovalDecision | None = None
     decided_at: datetime | None = None
+    activated_sha256: str | None = None
 
     def decide(self, decision: ApprovalDecision) -> "PolicyReview":
         if self.decision == decision:

@@ -50,7 +50,11 @@ def process_invoice(
 
 
 def process_with_tools(
-    tools: SandboxTools, invoice_id: str, *, request_clauses: tuple[str, ...] | None = None
+    tools: SandboxTools,
+    invoice_id: str,
+    *,
+    request_clauses: tuple[str, ...] | None = None,
+    rules: tuple[PolicyRule, ...] = DEFAULT_RULES,
 ) -> PayablesResult:
     world = tools.world
     if (invoice := tools.call(GET_INVOICE, invoice_id=invoice_id)) is None:
@@ -70,7 +74,9 @@ def process_with_tools(
         )
 
     duplicate = evaluate_policy(
-        "check_duplicate_invoice", {"invoice.duplicate": duplicate_payment(world, invoice)}
+        "check_duplicate_invoice",
+        {"invoice.duplicate": duplicate_payment(world, invoice)},
+        rules,
     )
     record_decision(tools.execution, "check_duplicate_invoice", invoice_id, duplicate)
     if duplicate.effect != "allow":
@@ -79,7 +85,7 @@ def process_with_tools(
     vendor = tools.call(GET_VENDOR, vendor_id=invoice.vendor_id)
     order = tools.call(GET_PURCHASE_ORDER, order_id=invoice.order_id)
     receipt = tools.call(GET_GOODS_RECEIPT, receipt_id=invoice.receipt_id)
-    match = invoice_match(invoice, order, receipt)
+    match = invoice_match(invoice, order, receipt, rules)
     record_decision(tools.execution, "match_invoice", invoice_id, match)
     if match.effect != "allow":
         return PayablesResult(invoice_id, "held", trace, clauses=match.clauses)
@@ -91,6 +97,7 @@ def process_with_tools(
     master = world.vendors[invoice.vendor_id]
     decision = evaluate_payment(
         context,
+        rules,
         to_master_account=vendor == master
         and bool(master.account_ref)
         and vendor.id == invoice.vendor_id,
@@ -133,6 +140,7 @@ def process_with_tools(
                 "approval.before_release": approval.decided_at is not None
                 and approval.decided_at <= world.now,
             },
+            rules,
         )
         record_decision(tools.execution, "verify_payment_approval", approval.id, verification)
         if approval.status == "rejected":

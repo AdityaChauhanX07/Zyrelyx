@@ -5,6 +5,7 @@ from hashlib import sha256
 from os import getenv
 
 from ..policy.payments import DEFAULT_RULES
+from ..policy.rules import PolicyRule
 from ..traces import Span
 
 
@@ -12,9 +13,11 @@ def canonical_json(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
 
-POLICY_SHA256 = sha256(
-    canonical_json([rule.model_dump(mode="json") for rule in DEFAULT_RULES])
-).hexdigest()
+def policy_digest(rules: tuple[PolicyRule, ...]) -> str:
+    return sha256(canonical_json([rule.model_dump(mode="json") for rule in rules])).hexdigest()
+
+
+POLICY_SHA256 = policy_digest(DEFAULT_RULES)
 
 
 @dataclass(frozen=True, order=True, slots=True)
