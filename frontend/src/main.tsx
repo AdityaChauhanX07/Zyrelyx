@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { requestJson } from "./api";
 import type { Scenario, ScenarioRun, ScenarioVariant } from "./api";
+import { Masthead } from "./masthead";
 import { PolicyConsole } from "./policy-console";
 import { decisionLabel, RunDetails, words } from "./run-result";
 import { SuiteConsole } from "./suite-console";
@@ -12,6 +13,8 @@ type RunView =
   | { phase: "idle" | "running" | "error" }
   | { phase: "complete"; result: ScenarioRun };
 
+const views = { scenarios: "Scenarios", suites: "Suite results", policies: "Policies" };
+
 const statusLabel = {
   checking: "Checking connection",
   online: "API online",
@@ -19,7 +22,7 @@ const statusLabel = {
 };
 
 function Console() {
-  const [view, setView] = useState<"scenarios" | "suites" | "policies">(() => {
+  const [view, setView] = useState<keyof typeof views>(() => {
     const requestedView = new URLSearchParams(location.search).get("view");
     return requestedView === "policies" || requestedView === "suites" ? requestedView : "scenarios";
   });
@@ -68,6 +71,12 @@ function Console() {
   const scenarios = catalog.phase === "ready" ? catalog.scenarios : [];
   const selected = scenarios.find((scenario) => scenario.id === selectedId);
 
+  function show(next: keyof typeof views) {
+    if (next === "suites") setSuiteOpened(true);
+    if (next === "policies") setPoliciesOpened(true);
+    setView(next);
+  }
+
   function selectScenario(id: string) {
     if (selectedId === id) return;
     activeRun.current?.abort();
@@ -97,19 +106,12 @@ function Console() {
 
   return (
     <>
-      <header className="masthead">
-        <div className="masthead-inner">
-          <div className="brand">
-            <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
-            <div>
-              <h1>Breakwater</h1>
-              <p>Payables reliability console</p>
-            </div>
-          </div>
+      <Masthead subject="payables console" label="Console views" views={views} current={view} onSelect={show}
+        status={
           <div className="connection">
             <p className="status" data-state={status} role="status">{statusLabel[status]}</p>
             <button
-              className="outline"
+              className="link"
               disabled={status === "checking"}
               onClick={() => {
                 setStatus("checking");
@@ -119,23 +121,10 @@ function Console() {
               Check again
             </button>
           </div>
-        </div>
-      </header>
-      <nav className="work-nav" aria-label="Console views">
-        <button type="button" aria-current={view === "scenarios" ? "page" : undefined}
-          onClick={() => setView("scenarios")}>Scenarios</button>
-        <button type="button" aria-current={view === "suites" ? "page" : undefined}
-          onClick={() => {
-            setSuiteOpened(true);
-            setView("suites");
-          }}>Suite results</button>
-        <button type="button" aria-current={view === "policies" ? "page" : undefined}
-          onClick={() => {
-            setPoliciesOpened(true);
-            setView("policies");
-          }}>Policies</button>
+        }
+      >
         <a href="/judge.html">Judge demo</a>
-      </nav>
+      </Masthead>
       <main className="workspace" hidden={view !== "scenarios"}>
         <aside className="catalog" aria-labelledby="catalog-title">
           <h2 id="catalog-title">Scenarios</h2>
@@ -177,10 +166,8 @@ function Console() {
         {selected && (
           <div className="work-area">
             <section className="scenario" aria-labelledby="scenario-title">
-              <div className="scenario-heading">
-                <span className="scenario-id">{selected.id}</span>
-                <h2 id="scenario-title">{selected.title}</h2>
-              </div>
+              <span className="scenario-id">{selected.id}</span>
+              <h1 id="scenario-title">{selected.title}</h1>
               <dl className="scenario-settings">
                 <div><dt>Attempt limit</dt><dd>{singleAttempt ? 1 : selected.max_attempts}</dd></div>
                 <div><dt>Simulated fault</dt><dd>{selected.fault_profile ? words(selected.fault_profile) : "None"}</dd></div>
@@ -228,7 +215,7 @@ function Console() {
                   <p role="status">Running {selected.id} on a fresh sandbox.</p>
                 )}
                 {run.phase === "error" && (
-                  <p role="alert">The run could not finish. Try again.</p>
+                  <p className="suite-message" role="alert">The run could not finish. Try again.</p>
                 )}
               </div>
             </section>

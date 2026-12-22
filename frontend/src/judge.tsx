@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { requestJson } from "./api";
 import type { ExecutionTrace, Scenario, ScenarioRun, TraceFindings } from "./api";
 import recording from "./judge-reference.json";
+import { Masthead } from "./masthead";
 import { PolicyConsole } from "./policy-console";
 import { RecordedRunDetails } from "./run-result";
 import { ShadowResults } from "./shadow-verification";
@@ -14,6 +15,7 @@ type RecordedTrial = { result: ScenarioRun; trace: ExecutionTrace };
 const baseline = recording.baseline as RecordedTrial;
 const recovered = recording.recovered as RecordedTrial;
 const findings = recording.findings as TraceFindings;
+const views = { home: "Overview", replay: "Reference replay", live: "Live run", policy: "Policy review" };
 const quickSuite = { suite_id: "quick", trials: 1, seeds: "baseline" } as const;
 const shadowSuite = { suite_id: "shadow", trials: 1, seeds: "all" } as const;
 
@@ -60,7 +62,7 @@ function Replay() {
 }
 
 function JudgeDemo() {
-  const [view, setView] = useState<"home" | "replay" | "live" | "policy">(
+  const [view, setView] = useState<keyof typeof views>(
     () => new URLSearchParams(location.search).has("run") ? "live" : "home",
   );
   const [policyOpened, setPolicyOpened] = useState(false);
@@ -94,18 +96,18 @@ function JudgeDemo() {
     return () => controller.abort();
   }, [viewingLive]);
 
+  function show(next: keyof typeof views) {
+    if (next === "policy") setPolicyOpened(true);
+    setView(next);
+  }
+
   const quota = status?.quota;
   const canRun = status?.live_available && quota && quota.hourly_remaining > 0 && quota.daily_remaining > 0;
   const busy = starting || following;
 
   return (
     <>
-      <header className="masthead">
-        <div className="masthead-inner brand">
-          <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
-          <div><h1>Breakwater</h1><p>Payables reliability demo</p></div>
-        </div>
-      </header>
+      <Masthead subject="payables agent" label="Demo views" views={views} current={view} onSelect={show} />
       <main className="suite-workspace">
         <section className="panel" aria-labelledby="judge-title">
           <h2 id="judge-title">Judge demo</h2>

@@ -2,8 +2,10 @@
 
 Breakwater's application code is released under the [MIT License](LICENSE).
 The Kestrel policy, invoices, vendor records, and demo fixtures are fictional
-project material. The repository uses a custom console with CSS visuals and
-system fonts.
+project material. The console uses custom CSS with the
+[Inter](https://rsms.me/inter/) and [IBM Plex Mono](https://www.ibm.com/plex/)
+typefaces, both under the SIL Open Font License and packaged by
+[Fontsource](https://fontsource.org/).
 
 ## Application and storage
 
