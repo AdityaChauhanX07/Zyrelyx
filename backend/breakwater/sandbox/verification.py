@@ -1,8 +1,8 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from ..traces import ExecutionTrace, TraceStore
-from .faults import TOOL_FAULTS
+from .faults import TOOL_FAULTS, ToolFaultProfile
 from .findings import diagnose_trace
 from .oracles import CheckResult
 from .proposals import RetryBudgetParameters, propose_controls
@@ -25,6 +25,14 @@ class ShadowComparison:
 
 
 @dataclass(frozen=True, slots=True)
+class RetryReproduction:
+    profile: ToolFaultProfile
+    configured_faults: int
+    required_faults: int
+    trace_id: UUID
+
+
+@dataclass(frozen=True, slots=True)
 class ShadowReport:
     trace_id: UUID
     target_scenario: str
@@ -35,13 +43,16 @@ class ShadowReport:
     criteria: list[CheckResult]
     cases: list[ShadowComparison]
     report_id: UUID | None = None
+    reproduction: RetryReproduction | None = None
 
 
 def apply_retry_budget(scenario: Scenario, parameters: RetryBudgetParameters) -> Scenario:
     fault = TOOL_FAULTS.get(scenario.fault_profile) if scenario.fault_profile else None
     if fault is None or fault.tool != parameters.tool or fault.status not in (429, 503, 504):
         return scenario
-    return scenario.model_copy(update={"max_attempts": parameters.max_attempts})
+    return scenario.model_copy(
+        update={"max_attempts": max(scenario.max_attempts, parameters.max_attempts)}
+    )
 
 
 def shadow_plan(
@@ -150,7 +161,34 @@ async def verify_proposal(
 
     target = ShadowTarget(report.scenario_id, original, check)
     plan = shadow_plan(tuple(SCENARIOS.values()), target, proposal.parameters, trials)
-    return compare_shadow(await runner.run(plan, store), target, source.id)
+    comparison = compare_shadow(await runner.run(plan, store), target, source.id)
+    reproduction = await minimize_retry_fault(target, runner, store)
+    return replace(comparison, reproduction=reproduction)
+
+
+async def minimize_retry_fault(
+    target: ShadowTarget, runner: SuiteRunner, store: TraceStore
+) -> RetryReproduction | None:
+    scenario = SCENARIOS[target.scenario_id]
+    profile = scenario.fault_profile
+    if profile is None:
+        return None
+    configured = TOOL_FAULTS[profile].count
+    plan = RunPlan(
+        suite_id="retry-reproduction",
+        scenarios=tuple(
+            scenario.model_copy(update={"max_attempts": 1, "fault_count": count})
+            for count in range(configured + 1)
+        ),
+        variants=(target.variant,),
+        trials=1,
+    )
+    comparison = await runner.run(plan, store)
+    for count, case in enumerate(comparison.results):
+        trial = case.trials[0]
+        if any(check.name == target.check and not check.passed for check in trial.checks):
+            return RetryReproduction(profile, configured, count, trial.trace_id)
+    return None
 
 
 def compare_shadow(

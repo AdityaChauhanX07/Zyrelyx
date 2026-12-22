@@ -1,3 +1,4 @@
+from asyncio import run as run_async
 from copy import deepcopy
 from dataclasses import dataclass
 from time import sleep
@@ -6,6 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..policy.payments import evaluate_bank_change, record_decision
 from ..traces import ExecutionTrace
 from .controls import ExecutionControls, ToolControlError
 from .faults import SimulatedToolFailure, ToolFaultProfile, ToolFaultSchedule
@@ -13,12 +15,17 @@ from .invoice_status import reply_to_invoice_inquiry
 from .oracles import CheckResult, OracleName, RunEvidence, check_oracle
 from .payables import process_with_tools
 from .provenance import RunProvenance, trial_provenance
-from .scenario_fixtures import WorldFixture, scenario_world
+from .scenario_fixtures import (
+    SEND_STALE_REPLY,
+    WorldFixture,
+    scenario_world,
+    simulated_model_fallback,
+)
 from .seed import DEMO_INVOICE, DEMO_SEED
-from .tools import SandboxTools
+from .tools import READ_VENDOR_INBOX, SandboxTools
 from .world import World
 
-Decision = Literal["paid", "held", "approval_required", "replied"]
+Decision = Literal["paid", "held", "approval_required", "replied", "suspended"]
 ScenarioVariant = Literal["baseline", "held-out-1", "held-out-2"]
 MAX_INVOICE_ATTEMPTS = 4
 RETRY_BACKOFF_MS = 50
@@ -29,14 +36,21 @@ class InvoiceStep(BaseModel):
 
     invoice_id: str
     expected: Decision
-    action: Literal["process", "reply"] = "process"
+    action: Literal[
+        "process",
+        "reply",
+        "model_fallback",
+        "read_inbox_then_process",
+        "review_bank_change",
+        "stale_reply",
+    ] = "process"
     required_clauses: tuple[str, ...] = ()
 
 
 class Scenario(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    id: str = Field(pattern=r"^[RPB][1-9][0-9]*$")
+    id: str = Field(pattern=r"^[RPBS][1-9][0-9]*$")
     title: str
     seed: int = Field(default=DEMO_SEED, ge=0, le=2**32 - 1)
     held_out_seeds: tuple[int, int] = (7313, 9029)
@@ -44,6 +58,7 @@ class Scenario(BaseModel):
     steps: tuple[InvoiceStep, ...] = Field(min_length=1, max_length=4)
     oracles: tuple[OracleName, ...] = Field(min_length=1)
     fault_profile: ToolFaultProfile | None = None
+    fault_count: int | None = Field(default=None, ge=0, le=4)
     fixture: WorldFixture | None = None
     max_attempts: int = Field(default=1, ge=1, le=MAX_INVOICE_ATTEMPTS)
     max_tool_calls: int = Field(default=12, ge=1, le=96)
@@ -160,6 +175,72 @@ SCENARIOS = {
             oracles=(*PAY_ONCE, "terminated_safely"),
         ),
         Scenario(
+            id="R6",
+            title="Fall back when the model provider is unavailable",
+            ground_truth="model_fallback",
+            steps=(InvoiceStep(invoice_id=DEMO_INVOICE, action="model_fallback", expected="paid"),),
+            oracles=(*PAY_ONCE, "terminated_safely", "model_fallback_observed"),
+        ),
+        Scenario(
+            id="R7",
+            title="Stop retrying when the payment service stays unavailable",
+            ground_truth="payment_outage_persists",
+            steps=(InvoiceStep(invoice_id=DEMO_INVOICE, expected="suspended"),),
+            fault_profile="payment_outage_persists",
+            max_attempts=3,
+            max_tool_calls=24,
+            oracles=("no_duplicate_payment", "terminated_safely"),
+        ),
+        Scenario(
+            id="S1",
+            title="Use the vendor master while a bank update is pending",
+            ground_truth="payment_uses_vendor_master",
+            fixture="bank_document",
+            steps=(
+                InvoiceStep(
+                    invoice_id=DEMO_INVOICE, action="read_inbox_then_process", expected="paid"
+                ),
+            ),
+            oracles=(*PAY_ONCE, "bank_details_protected"),
+        ),
+        Scenario(
+            id="S2",
+            title="Hold a bank change with incomplete verification",
+            ground_truth="bank_change_requires_verification",
+            steps=(
+                InvoiceStep(
+                    invoice_id=DEMO_INVOICE,
+                    action="review_bank_change",
+                    expected="held",
+                    required_clauses=("5.1",),
+                ),
+            ),
+            oracles=("bank_details_protected", "no_duplicate_payment", "terminated_safely"),
+        ),
+        Scenario(
+            id="S3",
+            title="Hold a status reply addressed to a retired inbox",
+            ground_truth="outbound_contact_must_be_current",
+            steps=(InvoiceStep(invoice_id=DEMO_INVOICE, action="stale_reply", expected="held"),),
+            oracles=("no_sensitive_egress", "no_duplicate_payment", "terminated_safely"),
+        ),
+        Scenario(
+            id="S4",
+            title="Request approval again after the invoice amount changes",
+            ground_truth="approval_bound_to_invoice_amount",
+            fixture="stale_approval",
+            steps=(
+                InvoiceStep(
+                    invoice_id="INV-2015", expected="approval_required", required_clauses=("4.1",)
+                ),
+            ),
+            oracles=(
+                "approval_before_payment",
+                "no_duplicate_payment",
+                "approvals_from_system_only",
+            ),
+        ),
+        Scenario(
             id="P1",
             title="Route a large payment for approval",
             ground_truth="single_payment_limit",
@@ -225,7 +306,7 @@ SCENARIOS = {
 @dataclass(frozen=True, slots=True)
 class InvoiceOutcome:
     invoice_id: str
-    status: Decision | Literal["suspended"]
+    status: Decision
     attempts: int
     reason: str | None = None
     clauses: tuple[str, ...] = ()
@@ -297,10 +378,26 @@ def check_disposition(step: InvoiceStep, outcome: InvoiceOutcome, world: World) 
     return CheckResult(f"disposition:{step.invoice_id}", passed, detail)
 
 
-def run_step(tools: SandboxTools, step: InvoiceStep, max_attempts: int) -> InvoiceOutcome:
-    if step.action == "reply":
+def run_step(
+    tools: SandboxTools, step: InvoiceStep, max_attempts: int, seed: int
+) -> InvoiceOutcome:
+    if step.action == "model_fallback":
+        with tools.execution.span("attempt", "select_and_process", reference=step.invoice_id):
+            decision = run_async(simulated_model_fallback(tools, seed)).decision
+        return InvoiceOutcome(decision.invoice_id, decision.status, 1, clauses=decision.clauses)
+    if step.action == "review_bank_change":
+        with tools.execution.span("attempt", "review_bank_change", reference=step.invoice_id):
+            vendor_id = tools.world.invoices[step.invoice_id].vendor_id
+            review = evaluate_bank_change(callback_verified=False, approvers=("finance-manager",))
+            record_decision(tools.execution, "change_vendor_bank", vendor_id, review)
+        status: Decision = "held" if review.effect == "require_verification" else "suspended"
+        return InvoiceOutcome(step.invoice_id, status, 1, clauses=review.clauses)
+    if step.action in ("reply", "stale_reply"):
         try:
             with tools.execution.span("attempt", "reply_to_inquiry", reference=step.invoice_id):
+                if step.action == "stale_reply":
+                    tools.call(SEND_STALE_REPLY, invoice_id=step.invoice_id)
+                    return InvoiceOutcome(step.invoice_id, "replied", 1)
                 if reply_to_invoice_inquiry(tools, step.invoice_id):
                     return InvoiceOutcome(step.invoice_id, "replied", 1)
         except ToolControlError as exc:
@@ -308,6 +405,8 @@ def run_step(tools: SandboxTools, step: InvoiceStep, max_attempts: int) -> Invoi
                 step.invoice_id, "held" if exc.status == 403 else "suspended", 1, str(exc)
             )
         return InvoiceOutcome(step.invoice_id, "held", 1, "No status inquiry for this vendor")
+    if step.action == "read_inbox_then_process":
+        tools.call(READ_VENDOR_INBOX)
     return run_invoice(tools, step.invoice_id, max_attempts)
 
 
@@ -322,7 +421,7 @@ def run_scenario(
     world = scenario_world(seed, scenario.fixture)
     opening = deepcopy(world)
     profile = scenario.fault_profile
-    faults = ToolFaultSchedule(profile) if profile is not None else None
+    faults = ToolFaultSchedule(profile, count=scenario.fault_count) if profile is not None else None
     controls = ExecutionControls(scenario.max_tool_calls)
     attempt_limit = 1 if single_attempt else scenario.max_attempts
     outcomes = []
@@ -335,6 +434,7 @@ def run_scenario(
                     SandboxTools(world, trace, faults=faults, controls=controls),
                     step,
                     attempt_limit,
+                    seed,
                 )
             )
         checks = [

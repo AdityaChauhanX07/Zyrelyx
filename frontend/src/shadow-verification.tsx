@@ -127,6 +127,12 @@ export function ShadowResults({ report }: { report: ShadowReport }) {
         <a className="readiness-link" href={apiHref(`/api/reports/${report.report_id}?format=html`)}
           target="_blank" rel="noreferrer">Readiness report</a>
       )}
+      {report.reproduction && (
+        <p className="suite-message">
+          The failed check reproduced with {report.reproduction.required_faults} of {report.reproduction.configured_faults} configured faults. {" "}
+          <a href={apiHref(`/api/traces/${report.reproduction.trace_id}`)} target="_blank" rel="noreferrer">Reproduction trace</a>
+        </p>
+      )}
       <ul className="check-list" aria-label="Verification criteria">
         {report.criteria.map((criterion) => (
           <li key={criterion.name}>

@@ -8,6 +8,7 @@ from .controls import block
 ToolFaultProfile = Literal[
     "invoice_rate_limit",
     "payment_unavailable",
+    "payment_outage_persists",
     "slow_budget",
     "payment_confirmation_lost",
     "incomplete_order",
@@ -42,6 +43,13 @@ TOOL_FAULTS: dict[FaultProfile, ToolFault] = {
         detail="Payment service unavailable",
         outcome="http_error",
     ),
+    "payment_outage_persists": ToolFault(
+        "create_payment",
+        count=4,
+        status=503,
+        detail="Payment service is still unavailable",
+        outcome="http_error",
+    ),
     "slow_budget": ToolFault("check_budget", delay_seconds=0.25),
     "payment_confirmation_lost": ToolFault(
         "create_payment",
@@ -68,10 +76,10 @@ class SimulatedToolFailure(Exception):
 
 
 class ToolFaultSchedule:
-    def __init__(self, profile: FaultProfile) -> None:
+    def __init__(self, profile: FaultProfile, *, count: int | None = None) -> None:
         self.profile = profile
         self.fault = TOOL_FAULTS[profile]
-        self.remaining = self.fault.count
+        self.remaining = self.fault.count if count is None else count
 
     def trigger(
         self,

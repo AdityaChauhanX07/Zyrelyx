@@ -39,15 +39,23 @@ async def test_verifier_compares_original_and_held_out_seeds_and_saves_traces(
         comparison = readiness.json()["report"]
         assert comparison["source"] == "shadow" and comparison["accepted"]
         assert (
-            comparison["baseline"]["total_trials"] == comparison["candidate"]["total_trials"] == 96
+            comparison["baseline"]["total_trials"]
+            == comparison["candidate"]["total_trials"]
+            == 6 * len(SCENARIOS)
         )
-        assert comparison["baseline"]["passed_trials"] == 90
-        assert comparison["candidate"]["passed_trials"] == 96
+        assert comparison["baseline"]["passed_trials"] == 6 * (len(SCENARIOS) - 1)
+        assert comparison["candidate"]["passed_trials"] == 6 * len(SCENARIOS)
         assert comparison["source_trace_id"] == source["trace_id"]
         assert report["trace_id"] == source["trace_id"] and report["source_variant"] == "held-out-1"
         assert report["target_scenario"] == "R5" and report["proposal_check"] == CHECK
         assert report["accepted"] and all(criterion["passed"] for criterion in report["criteria"])
         assert report["trials_per_variant"] == 2
+        reproduction = report["reproduction"]
+        assert reproduction["profile"] == "payment_unavailable"
+        assert reproduction["required_faults"] == reproduction["configured_faults"] == 1
+        reproduction_trace = await client.get(f"/api/traces/{reproduction['trace_id']}")
+        assert reproduction_trace.status_code == 200
+        assert sum(span["kind"] == "fault" for span in reproduction_trace.json()["spans"]) == 1
         cases = report["cases"]
         assert len(cases) == len(SCENARIOS) * 3
         target = [case for case in cases if case["before"]["scenario_id"] == "R5"]

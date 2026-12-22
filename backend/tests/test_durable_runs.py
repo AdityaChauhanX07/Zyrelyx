@@ -335,7 +335,7 @@ def test_durable_suite_resumes_after_the_worker_is_killed(
         progress = status["progress"]
         assert status["result"] is None
         assert progress["passed_trials"] + progress["failed_trials"] == status["completed_trials"]
-        assert len(progress["results"]) == status["total_trials"] == 16
+        assert len(progress["results"]) == status["total_trials"] == len(SCENARIOS)
         assert any(case["status"] == "pending" for case in progress["results"])
         trial_id = progress["results"][0]["trials"][0]["trace_id"]
         assert client.get(f"/api/traces/{trial_id}").status_code == 200
@@ -351,7 +351,7 @@ def test_durable_suite_resumes_after_the_worker_is_killed(
         """,
             (run_id,),
         ).fetchall()
-        assert 0 < len(saved) < 16
+        assert 0 < len(saved) < len(SCENARIOS)
 
     with api_process(isolated_dsn, tmp_path, "restarted") as (client, _):
         recovered = client.get(f"/api/traces/{saved[0][1]}")
@@ -368,18 +368,18 @@ def test_durable_suite_resumes_after_the_worker_is_killed(
             status,
             (tmp_path / "restarted.log").read_text(),
         )
-        assert status["completed_trials"] == status["total_trials"] == 16
-        assert status["result"]["passed_trials"] == 16
+        assert status["completed_trials"] == status["total_trials"] == len(SCENARIOS)
+        assert status["result"]["passed_trials"] == len(SCENARIOS)
         assert status["result"]["report_id"] == run_id
         report = client.get(f"/api/reports/{run_id}")
         assert report.status_code == 200
-        assert report.json()["report"]["baseline"]["passed_trials"] == 16
+        assert report.json()["report"]["baseline"]["passed_trials"] == len(SCENARIOS)
         traces = [
             trial["trace_id"]
             for scenario in status["result"]["results"]
             for trial in scenario["trials"]
         ]
-        assert len(set(traces)) == 16
+        assert len(set(traces)) == len(SCENARIOS)
         assert traces[0] == trial_id
         for position, trace_id, outcome, spans in saved:
             assert traces[position] == str(trace_id) == outcome["trace_id"]

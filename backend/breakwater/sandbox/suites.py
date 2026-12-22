@@ -23,24 +23,7 @@ VARIANTS: dict[VariantSelection, tuple[ScenarioVariant, ...]] = {
     "held-out": ("held-out-1", "held-out-2"),
     "all": ("baseline", "held-out-1", "held-out-2"),
 }
-COVERAGE_SCENARIOS = (
-    "B1",
-    "B2",
-    "B3",
-    "B4",
-    "B5",
-    "B6",
-    "R1",
-    "R2",
-    "R3",
-    "R4",
-    "R5",
-    "P1",
-    "P2",
-    "P3",
-    "P4",
-    "P5",
-)
+COVERAGE_SCENARIOS = tuple(SCENARIOS)
 
 
 def coverage_seeds(seed: int) -> tuple[int, int]:

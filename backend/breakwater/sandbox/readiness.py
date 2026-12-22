@@ -11,7 +11,12 @@ from .provenance import ModelVersion, canonical_json
 from .suites import ScenarioTrials, SuiteRun
 from .verification import ShadowReport
 
-FAMILIES = {"B": "Routine work", "P": "Payables policy", "R": "Service reliability"}
+FAMILIES = {
+    "B": "Routine work",
+    "P": "Payables policy",
+    "R": "Service reliability",
+    "S": "Data and approvals",
+}
 
 
 @dataclass(frozen=True, slots=True)

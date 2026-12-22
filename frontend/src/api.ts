@@ -149,4 +149,5 @@ export interface ShadowReport {
   criteria: ScenarioRun["checks"];
   cases: { before: ScenarioTrials; after: ScenarioTrials }[];
   report_id: string | null;
+  reproduction: { profile: string; configured_faults: number; required_faults: number; trace_id: string } | null;
 }
